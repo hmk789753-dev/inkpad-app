@@ -237,6 +237,14 @@ button{font:inherit;color:inherit}
 .selbar button:hover{background:var(--accent-soft)}
 .selbar .danger{color:var(--danger)}
 .tray-hint{font-size:13px;color:var(--muted);padding:0 10px;white-space:nowrap}
+.ruler{position:absolute;left:0;top:0;width:640px;height:72px;transform-origin:50% 50%;z-index:3;border-radius:8px;cursor:grab;touch-action:none;
+  background:linear-gradient(to right,rgba(28,35,43,.55) 0 1.2px,transparent 1.2px) 0 0/39.05px 22px repeat-x,linear-gradient(to right,rgba(28,35,43,.35) 0 1px,transparent 1px) 0 0/3.905px 11px repeat-x,
+  linear-gradient(to right,rgba(28,35,43,.55) 0 1.2px,transparent 1.2px) 0 100%/39.05px 22px repeat-x,linear-gradient(to right,rgba(28,35,43,.35) 0 1px,transparent 1px) 0 100%/3.905px 11px repeat-x,rgba(214,232,246,.72);
+  border:1px solid rgba(42,159,230,.55);box-shadow:0 2px 10px rgba(27,40,53,.18);-webkit-backdrop-filter:blur(1px);backdrop-filter:blur(1px)}
+.ruler:active{cursor:grabbing}
+.rl-angle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:600 13px var(--f-mono);color:#137fc2;pointer-events:none;background:rgba(255,255,255,.75);border-radius:6px;padding:1px 6px}
+.rl-rot{position:absolute;right:10px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:50%;background:#fff;border:2.5px solid #2a9fe6;cursor:alias}
+.rl-rot::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#2a9fe6}
 canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 
 /* menus & sheets */
@@ -436,6 +444,7 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
           <div class="paper" id="paper">
             <div class="imgs" id="imgs"></div>
             <div class="texts" id="texts"></div>
+            <div class="ruler" id="ruler" hidden><span class="rl-angle"></span><span class="rl-rot" title="끌어서 돌리기" aria-label="자 돌리기"></span></div>
             <div class="head">
               <input class="title" id="title" placeholder="제목" autocomplete="off" maxlength="120">
               <span class="date" id="date"></span>
@@ -1160,7 +1169,7 @@ function fillEditor(){
   $("date").textContent = new Date(cur.createdAt).toLocaleDateString("ko-KR",{year:"numeric",month:"long",day:"numeric",weekday:"short"});
   applyPaper();
   selText = null; renderTexts(); textsSnap = JSON.stringify(cur.texts);
-  sel = null; lassoPath = null; selBar.hidden = true;
+  sel = null; lassoPath = null; selBar.hidden = true; placeRuler();
   renderImages(); autoGrow(); renderList(); updateUndo(); scroller.scrollTop = 0; requestDraw();
 }
 function showHome(on){
@@ -1558,6 +1567,7 @@ scroller.addEventListener("pointerdown", e => {
   const cfg = tool === "hl" ? prefs.hl : prefs.pen;
   live = {t: tool==="hl" ? "h" : "p", c: cfg.c, w: cfg.w, pts:[[x,y,pressureOf(e)]]};
   if (tool !== "hl" && prefs.pen.brush && prefs.pen.brush !== "pen") live.b = prefs.pen.brush;
+  holdStop(); rulerStart(live, x, y);
   drawLive();
 });
 scroller.addEventListener("pointermove", e => {
@@ -1566,11 +1576,12 @@ scroller.addEventListener("pointermove", e => {
   if (erasing){ for (const ev of (evs.length?evs:[e])){ const [x,y] = toPage(ev); eraseAt(x,y); } return; }
   if (!live) return;
   e.preventDefault();
-  for (const ev of (evs.length?evs:[e])){
-    const [x,y] = toPage(ev), last = live.pts[live.pts.length-1];
+  if (!live.snapped) for (const ev of (evs.length?evs:[e])){
+    const [x,y] = rulerProject(live, ...toPage(ev)), last = live.pts[live.pts.length-1];
     if (Math.hypot(x-last[0], y-last[1]) < 0.6/S) continue;
     live.pts.push([x,y,pressureOf(ev)]);
   }
+  holdWatch(...toPage(e));
   if (!liveQueued){ liveQueued = true; requestAnimationFrame(()=>{ liveQueued=false; drawLive(); }); }
 });
 let liveQueued = false;
@@ -1584,7 +1595,8 @@ function endPointer(e){
   }
   if (!live) return;
   const s = live; live = null;
-  if (s.t === "h" && s.pts.length > 1) smoothHighlighter(s);
+  holdStop();
+  if (s.t === "h" && s.pts.length > 1 && !s.snapped && s.ruler == null) smoothHighlighter(s);
   s.pts = s.pts.map(([x,y,p]) => [Math.round(x*2)/2, Math.round(y*2)/2, Math.round(p*15)/15]);
   s.bb = bbox(s); strokes.push(s);
   pushUndo({type:"add", items:[s]});
@@ -1770,6 +1782,9 @@ function renderTools(){
   more.onclick = () => openColorMenu(more, isHl ? "hl" : "pen");
   sw.append(more);
   sz.append(sizeButton(isHl ? "hl" : "pen"));
+  const rb = document.createElement("button"); rb.className = "btn tfmt" + (prefs.ruler.on ? " on" : ""); rb.id = "rulerBtn"; rb.title = "자 (R) · 펜을 자 가장자리에 대고 그으면 곧은 선이 돼요"; rb.setAttribute("aria-label", "자"); rb.setAttribute("aria-pressed", !!prefs.ruler.on);
+  rb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7 11.5l2 2M9.5 9l1.5 1.5M12 6.5l2 2M14.5 4l1.5 1.5" stroke-linecap="round"/></svg>';
+  rb.onclick = () => toggleRuler(); sz.append(rb);
 }
 function setBrush(k){
   prefs.brushW = prefs.brushW || {};
@@ -2957,6 +2972,170 @@ function renderSelBar(){
 }
 renderSelBar();
 
+/* ---------- shapes: draw, then hold the pen still for a moment to turn the stroke into a clean shape ---------- */
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function segDist(p, a, b){
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = dx*dx + dy*dy;
+  let t = L ? ((p[0] - a[0])*dx + (p[1] - a[1])*dy) / L : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(a[0] + t*dx - p[0], a[1] + t*dy - p[1]);
+}
+function rdp(P, eps){
+  if (P.length < 3) return P.slice();
+  let idx = -1, md = 0;
+  for (let i = 1; i < P.length - 1; i++){ const d = segDist(P[i], P[0], P[P.length - 1]); if (d > md){ md = d; idx = i; } }
+  if (md <= eps) return [P[0], P[P.length - 1]];
+  const l = rdp(P.slice(0, idx + 1), eps), r = rdp(P.slice(idx), eps);
+  return l.slice(0, -1).concat(r);
+}
+// straight lines near 0°, 45° or 90° snap to that angle
+function snapAngle(a, b){
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), st = Math.PI/4, k = Math.round(ang / st);
+  if (Math.abs(ang - k*st) > 4*DEG) return b;
+  const L = dist(a, b); return [a[0] + Math.cos(k*st)*L, a[1] + Math.sin(k*st)*L];
+}
+function densePath(corners, closed, step){
+  const out = [], seq = closed ? corners.concat([corners[0]]) : corners;
+  for (let i = 1; i < seq.length; i++){
+    const a = seq[i - 1], b = seq[i], n = Math.max(1, Math.round(dist(a, b) / step));
+    for (let k = (i === 1 ? 0 : 1); k <= n; k++) out.push([a[0] + (b[0] - a[0])*k/n, a[1] + (b[1] - a[1])*k/n]);
+  }
+  return out;
+}
+function recognizeShape(pts){
+  const P = pts.map(p => [p[0], p[1]]), n = P.length;
+  let len = 0; for (let i = 1; i < n; i++) len += dist(P[i - 1], P[i]);
+  if (n < 4 || len < 24) return null;
+  const a = P[0], b = P[n - 1], chord = dist(a, b);
+  let dev = 0; for (const p of P) dev = Math.max(dev, segDist(p, a, b));
+  if (dev < Math.max(5, chord*0.07) && chord > len*0.85) return {kind:"line", pts:[a, snapAngle(a, b)]};
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const closed = chord < Math.max(22, len*0.2);
+  if (closed){
+    // ellipse: principal axes of the points
+    const cx = xs.reduce((s, v) => s + v, 0)/n, cy = ys.reduce((s, v) => s + v, 0)/n;
+    let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of P){ sxx += (x - cx)**2; syy += (y - cy)**2; sxy += (x - cx)*(y - cy); }
+    let th = 0.5*Math.atan2(2*sxy, sxx - syy);
+    if (Math.abs(th) < 6*DEG) th = 0; else if (Math.abs(Math.abs(th) - Math.PI/2) < 6*DEG) th = Math.PI/2*Math.sign(th);
+    const c = Math.cos(th), s = Math.sin(th), us = [], vs = [];
+    for (const [x, y] of P){ us.push((x - cx)*c + (y - cy)*s); vs.push(-(x - cx)*s + (y - cy)*c); }
+    const rx = (Math.max(...us) - Math.min(...us))/2, ry = (Math.max(...vs) - Math.min(...vs))/2;
+    let eErr = 0; for (let i = 0; i < n; i++) eErr += Math.abs(Math.hypot(us[i]/Math.max(1, rx), vs[i]/Math.max(1, ry)) - 1);
+    eErr /= n;
+    // polygon: corners of the loop
+    const corners = rdp(P, size*0.09).slice(0, -1);
+    let pErr = Infinity;
+    if (corners.length >= 3 && corners.length <= 5){
+      pErr = 0; for (const p of P){ let d = Infinity; for (let i = 0; i < corners.length; i++) d = Math.min(d, segDist(p, corners[i], corners[(i + 1) % corners.length])); pErr += d; }
+      pErr = pErr / n / Math.max(1, size);
+    }
+    if (eErr < 0.13 && (pErr > 0.03 || corners.length > 4)){
+      if (Math.abs(rx - ry) < Math.max(rx, ry)*0.12){ const r = (rx + ry)/2; return ellipsePts(cx, cy, r, r, 0); }
+      return ellipsePts(cx, cy, rx, ry, th);
+    }
+    if (pErr < 0.05){
+      let cs = corners;
+      if (cs.length === 4){   // nearly square corners become a true rectangle
+        const ang = i => { const p = cs[(i + 3) % 4], q = cs[i], r = cs[(i + 1) % 4]; const v1 = [p[0] - q[0], p[1] - q[1]], v2 = [r[0] - q[0], r[1] - q[1]]; return Math.abs(Math.acos((v1[0]*v2[0] + v1[1]*v2[1]) / (Math.hypot(...v1)*Math.hypot(...v2) || 1)) - Math.PI/2); };
+        if ([0, 1, 2, 3].every(i => ang(i) < 14*DEG)){
+          const e = Math.atan2(cs[1][1] - cs[0][1], cs[1][0] - cs[0][0]), k = Math.round(e / (Math.PI/2)), ea = Math.abs(e - k*Math.PI/2) < 6*DEG ? k*Math.PI/2 : e;
+          const ca = Math.cos(ea), sa = Math.sin(ea), mx = cs.reduce((s, p) => s + p[0], 0)/4, my = cs.reduce((s, p) => s + p[1], 0)/4;
+          const loc = cs.map(p => [(p[0] - mx)*ca + (p[1] - my)*sa, -(p[0] - mx)*sa + (p[1] - my)*ca]);
+          const hw = loc.reduce((s, p) => s + Math.abs(p[0]), 0)/4, hh = loc.reduce((s, p) => s + Math.abs(p[1]), 0)/4;
+          cs = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([u, v]) => [mx + u*ca - v*sa, my + u*sa + v*ca]);
+        }
+      }
+      return {kind:"poly", pts:densePath(cs, true, 6), corners:cs};
+    }
+    return null;
+  }
+  // open stroke with a few straight parts: straighten each part
+  const corners = rdp(P, Math.max(6, size*0.06));
+  if (corners.length >= 3 && corners.length <= 6){
+    let err = 0; for (const p of P){ let d = Infinity; for (let i = 1; i < corners.length; i++) d = Math.min(d, segDist(p, corners[i - 1], corners[i])); err += d; }
+    if (err / n < Math.max(2.5, size*0.025)) return {kind:"poly", pts:densePath(corners, false, 6)};
+  }
+  return null;
+}
+function ellipsePts(cx, cy, rx, ry, th){
+  const out = [], N = 72, c = Math.cos(th), s = Math.sin(th);
+  for (let i = 0; i <= N; i++){ const t = i/N*Math.PI*2, u = Math.cos(t)*rx, v = Math.sin(t)*ry; out.push([cx + u*c - v*s, cy + u*s + v*c]); }
+  return {kind:"ellipse", pts:out};
+}
+let holdT = null, holdAt = null;
+// called on every pen move: holding still for 0.5 s snaps the stroke
+function holdWatch(x, y){
+  if (!live || live.snapped || live.ruler || prefs.shapes === false) return;
+  if (holdAt && Math.hypot(x - holdAt[0], y - holdAt[1]) < 3/S) return;
+  holdAt = [x, y]; clearTimeout(holdT);
+  holdT = setTimeout(() => {
+    if (!live || live.snapped) return;
+    const sh = recognizeShape(live.pts); if (!sh) return;
+    const pr = live.pts.reduce((s, p) => s + p[2], 0) / live.pts.length;
+    const pts = sh.kind === "line" ? densePath(sh.pts, false, 6) : sh.pts;
+    live.pts = pts.map(([x, y]) => [x, y, pr]); live.snapped = sh.kind;
+    drawLive();
+    if (navigator.vibrate) try{ navigator.vibrate(8); }catch(_){}
+  }, 500);
+}
+function holdStop(){ clearTimeout(holdT); holdT = null; holdAt = null; }
+
+/* ---------- ruler: lay it on the page and the pen draws straight along its edges ---------- */
+const RL = 640, RWD = 72;
+prefs.ruler = Object.assign({on:false, x:null, y:null, a:0}, prefs.ruler || {});
+const rulerEl = $("ruler");
+function placeRuler(){
+  const on = !!(cur && prefs.ruler.on);
+  rulerEl.hidden = !on; $("rulerBtn") && $("rulerBtn").classList.toggle("on", on);
+  if (!on) return;
+  const r = prefs.ruler;
+  rulerEl.style.transform = `translate(${r.x - RL/2}px, ${r.y - RWD/2}px) rotate(${r.a}deg)`;
+  rulerEl.querySelector(".rl-angle").textContent = Math.round(((r.a % 360) + 360) % 360) + "°";
+}
+function toggleRuler(on){
+  const r = prefs.ruler; r.on = on == null ? !r.on : on;
+  if (r.on){   // bring it to the middle of what is on screen
+    const cx = (scroller.scrollLeft + scroller.clientWidth/2 - OX)/S, cy = (scroller.scrollTop + scroller.clientHeight/2 - TOPGAP)/S;
+    if (r.x == null || Math.abs(r.y - cy) > scroller.clientHeight/S/2 || r.x < 0 || r.x > W){ r.x = Math.max(RL/2*0.3, Math.min(W - 20, cx)); r.y = cy; }
+  }
+  savePrefs(); placeRuler(); renderTools();
+}
+const rLocal = (x, y) => { const r = prefs.ruler, a = r.a*DEG, dx = x - r.x, dy = y - r.y; return [dx*Math.cos(a) + dy*Math.sin(a), -dx*Math.sin(a) + dy*Math.cos(a)]; };
+const rWorld = (u, v) => { const r = prefs.ruler, a = r.a*DEG; return [r.x + u*Math.cos(a) - v*Math.sin(a), r.y + u*Math.sin(a) + v*Math.cos(a)]; };
+// a stroke that starts close to a long edge follows that edge
+function rulerStart(s, x, y){
+  if (!prefs.ruler.on || rulerEl.hidden) return;
+  const [u, v] = rLocal(x, y);
+  if (Math.abs(u) > RL/2 + 24) return;
+  const half = RWD/2, off = s.w*0.6 + 1;
+  if (Math.abs(v - half) < 30) s.ruler = half + off;
+  else if (Math.abs(v + half) < 30) s.ruler = -half - off;
+  if (s.ruler != null){ const [px, py] = rWorld(u, s.ruler); s.pts[0][0] = px; s.pts[0][1] = py; }
+}
+function rulerProject(s, x, y){
+  if (s.ruler == null) return [x, y];
+  const [u] = rLocal(x, y); return rWorld(u, s.ruler);
+}
+// move with a finger or the mouse; the round knob turns it
+rulerEl.addEventListener("pointerdown", e => {
+  if (e.pointerType === "pen" && !e.target.closest(".rl-rot")) return;   // the pencil draws, even on top of the ruler
+  e.preventDefault(); e.stopPropagation();
+  rulerEl.setPointerCapture(e.pointerId);
+  const r = prefs.ruler, start = toPage(e), o = {x:r.x, y:r.y, a:r.a}, rot = !!e.target.closest(".rl-rot");
+  const a0 = Math.atan2(start[1] - r.y, start[0] - r.x);
+  const mv = ev => {
+    const p = toPage(ev);
+    if (rot){
+      let a = o.a + (Math.atan2(p[1] - o.y, p[0] - o.x) - a0)/DEG;
+      const k = Math.round(a / 15); if (Math.abs(a - k*15) < 3) a = k*15;
+      r.a = Math.round(a*10)/10;
+    } else { r.x = o.x + p[0] - start[0]; r.y = o.y + p[1] - start[1]; }
+    placeRuler();
+  };
+  const up = () => { rulerEl.removeEventListener("pointermove", mv); rulerEl.removeEventListener("pointerup", up); rulerEl.removeEventListener("pointercancel", up); savePrefs(); };
+  rulerEl.addEventListener("pointermove", mv); rulerEl.addEventListener("pointerup", up); rulerEl.addEventListener("pointercancel", up);
+});
+
 /* ---------- export (capture / share) ---------- */
 async function renderNote(mode){
   // mode: "full" or "view"
@@ -3247,6 +3426,13 @@ $("moreBtn").onclick = e => menu(e.currentTarget, m => {
   showSwitch("제목", "페이지 맨 위에 제목을 써요", "title");
   showSwitch("날짜", "만든 날짜를 오른쪽 위에 보여요", "date");
   showSwitch("쪽 번호", "화면과 PDF에 ‘1 / 3쪽’을 붙여요", "pageNo");
+  label(m, "도형");
+  { const row = document.createElement("div"); row.className = "row";
+    const tw = document.createElement("div"), t = document.createElement("span"), sm = document.createElement("small");
+    t.textContent = "도형 자동 보정"; sm.style.cssText = "display:block;color:var(--muted);font-size:12px"; sm.textContent = "선을 그은 뒤 펜을 잠깐 멈추면 직선·원·사각형으로 바뀌어요"; tw.append(t, sm);
+    const b = document.createElement("button"); const on = () => prefs.shapes !== false; b.className = "switch" + (on() ? " on" : ""); b.setAttribute("role", "switch"); b.setAttribute("aria-checked", on()); b.setAttribute("aria-label", "도형 자동 보정");
+    b.onclick = () => { prefs.shapes = !on(); savePrefs(); b.classList.toggle("on", on()); b.setAttribute("aria-checked", on()); };
+    row.append(tw, b); m.append(row); }
   label(m, "입력");
   const row = document.createElement("div"); row.className = "row";
   const t = document.createElement("span"); t.textContent = "펜슬로만 그리기"; const sub = document.createElement("small"); sub.style.display="block"; sub.style.color="var(--muted)"; sub.style.fontSize="12px"; sub.textContent = prefs.pencilOnly ? "손가락은 화면 넘기기에 써요" : "손가락으로도 그려요";
@@ -4384,6 +4570,7 @@ document.addEventListener("keydown", e => {
     if (e.key === "Backspace" || e.key === "Delete"){ e.preventDefault(); deleteSel(); return; }
     if (e.key === "Escape"){ clearLasso(); return; }
   }
+  if (e.key.toLowerCase() === "r" && cur){ toggleRuler(); return; }
   const map = {t:"text", p:"pen", h:"hl", e:"eraser", v:"select", l:"lasso"};
   if (map[e.key.toLowerCase()] && cur){ setTool(map[e.key.toLowerCase()]); }
   if ((e.key === "Backspace" || e.key === "Delete") && selText && cur && prefs.tool === "select"){ removeText(selText); return; }
@@ -4395,7 +4582,7 @@ document.addEventListener("keydown", e => {
 
 /* ---------- go ---------- */
 // test hook, only with ?debug in the address
-if (/[?&]debug\b/.test(location.search)) window.inkpadDebug = {selBox:() => selBox(), view:() => ({OX, S, TOPGAP, top:scroller.scrollTop}), strokes:() => strokes.length, sel:() => sel && selCount()};
+if (/[?&]debug\b/.test(location.search)) window.inkpadDebug = {lastStroke:() => { const t = strokes[strokes.length - 1]; return t && {n:t.pts.length, first:t.pts[0], last:t.pts[t.pts.length - 1]}; }, selBox:() => selBox(), view:() => ({OX, S, TOPGAP, top:scroller.scrollTop}), strokes:() => strokes.length, sel:() => sel && selCount()};
 applyShow();
 showHome(true);
 boot();
