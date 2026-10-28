@@ -1,6 +1,6 @@
 /* Offline support: the app and its files are kept on the device after the first visit. */
-const VERSION = "inkpad-v1";
-const CORE = ["./", "index.html", "fonts.css", "vendor/jspdf.umd.min.js", "manifest.webmanifest",
+const VERSION = "inkpad-v2";
+const CORE = ["./", "index.html", "fonts.css", "vendor/jspdf.umd.min.js", "vendor/pdf.min.js", "vendor/pdf.worker.min.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

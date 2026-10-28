@@ -1,6 +1,14 @@
 # 필기 노트
 
-펜·연필·색연필·붓으로 쓰고 그리는 노트 앱이에요. 폴더 정리, 만화 칸·스토리보드 종이, 글상자, 드로잉 참고 자료(360° 회전)를 지원해요.
+펜·연필·색연필·붓으로 쓰고 그리는 노트 앱이에요.
+
+- **쓰기·그리기:** 펜·연필·색연필·붓·형광펜·지우개, 필압, 도형 자동 보정(펜을 멈추면 직선·원·사각형), 자
+- **편집:** 올가미로 골라 옮기기·크기·색·복사·붙여넣기, 글상자(글꼴 8종·크기·색·말풍선), 사진, 실행 취소
+- **쪽:** 쪽 목록에서 넣기·복제·옮기기·지우기, 쪽마다 다른 무늬, PDF·사진을 불러와 그 위에 필기
+- **종이:** 줄·모눈·점·코넬·오선지 등과 4컷·6컷·만화 칸·스토리보드·영상 콘티, 종이 색, A3~B6·레터·무한 크기
+- **정리:** 폴더, 검색, 휴지통(30일), 백업 파일
+- **드로잉 참고 자료:** 동작·표정·형태·가이드를 360° 돌려 보고 밑그림으로 깔기
+- **내보내기:** 이미지, 쪽마다 한 장씩 PDF, 텍스트
 
 이 폴더는 **claude.ai 없이 혼자 돌아가는 버전**이에요. 앱스토어 출시 준비 1단계예요.
 
@@ -21,13 +29,27 @@ npx serve .
 
 그다음 브라우저에서 http://localhost:8080 을 열면 돼요.
 
+## 고치는 곳
+
+앱은 **`src/app.html` 한 파일만** 고쳐요. 이 파일은 claude.ai 아티팩트로도 그대로 돌아가요.
+고친 뒤에는 단독 버전을 다시 만들어요.
+
+```bash
+python3 tools/build.py   # src/app.html → index.html
+```
+
+`index.html`은 이 명령이 만드는 파일이라 직접 고치지 않아요.
+
 ## 폴더 구성
 
 | 경로 | 내용 |
 |---|---|
-| `index.html` | 앱 전체(화면, 그리기, 저장) |
+| `src/app.html` | 앱 원본 (여기만 고쳐요) |
+| `tools/build.py` | 원본으로 `index.html`을 만드는 스크립트 |
+| `index.html` | 단독 실행용 앱 (만들어지는 파일) |
 | `fonts.css`, `fonts/` | 글꼴 8종 (필요한 글자만 나눠 받는 파일들) |
 | `vendor/jspdf.umd.min.js` | PDF 내보내기 라이브러리 (jsPDF 2.5.1) |
+| `vendor/pdf.min.js`, `vendor/pdf.worker.min.js` | PDF 불러오기 라이브러리 (pdf.js 3.11.174) |
 | `sw.js` | 오프라인 지원 |
 | `manifest.webmanifest`, `icons/` | 홈 화면 추가용 정보와 아이콘 (아이콘은 임시) |
 | `licenses/` | 글꼴·라이브러리 라이선스 |
@@ -52,9 +74,10 @@ window.inkpadBackend = async () => ({
 });
 ```
 
-저장되는 노트에는 `schema` 번호가 붙어요(지금 2). 나중에 저장 형식을 바꿀 때 예전 노트를 안전하게 변환하는 데 써요.
+저장되는 노트에는 `schema` 번호가 붙어요(지금 2). 쪽 정보는 `pages` 배열에 들어가요. 나중에 저장 형식을 바꿀 때 예전 노트를 안전하게 변환하는 데 써요.
 
 ## 라이선스
 
 - 글꼴: Gowun Batang, Gowun Dodum, IBM Plex Sans KR, IBM Plex Mono, Nanum Pen Script, Gaegu, Jua, Black Han Sans — 모두 SIL Open Font License 1.1 (`licenses/OFL-*.txt`)
 - jsPDF — MIT (`licenses/jsPDF-LICENSE.txt`)
+- pdf.js — Apache 2.0 (`licenses/pdfjs-LICENSE.txt`)

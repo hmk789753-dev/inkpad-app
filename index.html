@@ -153,6 +153,13 @@ button{font:inherit;color:inherit}
 .status{position:absolute;z-index:5;right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));font-family:var(--f-mono);font-size:11px;color:var(--muted);background:var(--tray);border:1px solid var(--border);border-radius:999px;padding:4px 10px;pointer-events:none;white-space:nowrap}
 .status:empty{display:none}
 @container (max-width:1120px){.tray{order:10;flex-basis:100%;justify-content:center}}
+@container (max-width:600px){
+  .tray{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tray::-webkit-scrollbar{display:none}
+  .tray > *{flex:none}
+  #refBtn,#imgBtn,#capBtn,#shareBtn{display:none}
+  .top{gap:2px;padding:6px 8px}
+}
 
 .stage{flex:1;position:relative;min-height:0;overflow:hidden}
 .scroller{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
@@ -245,6 +252,15 @@ button{font:inherit;color:inherit}
 .rl-angle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:600 13px var(--f-mono);color:#137fc2;pointer-events:none;background:rgba(255,255,255,.75);border-radius:6px;padding:1px 6px}
 .rl-rot{position:absolute;right:10px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:50%;background:#fff;border:2.5px solid #2a9fe6;cursor:alias}
 .rl-rot::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#2a9fe6}
+.confirm.welcome{top:50%;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto}
+.welcome ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.welcome li{font-size:14px;line-height:1.5;color:var(--fg)}
+.welcome li b{display:block;font-size:13px;color:var(--accent-ink);margin-bottom:1px}
+.welcome .wq{color:var(--fg);font-weight:600;margin-top:4px}
+.confirm.welcome .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.welcome .wbtn{height:auto;padding:10px;display:grid;gap:2px;justify-items:center;text-align:center}
+.welcome .wbtn small{color:var(--muted);font-size:11px}
+.welcome .wbtn.on{border-color:var(--accent)}
 canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 
 /* menus & sheets */
@@ -1545,6 +1561,7 @@ function wantsInk(e){
 }
 // Stop the Apple Pencil from scrolling or triggering Scribble while drawing
 scroller.addEventListener("touchstart", e => {
+  if (e.touches.length > 1 && typeof lassoDrag !== "undefined" && lassoDrag && lassoDrag.kind === "draw"){ lassoDrag = null; lassoPath = null; drawLive(); }
   for (const t of e.touches){ if (t.touchType === "stylus"){ e.preventDefault(); return; } }
   if (!prefs.pencilOnly && ["pen","hl","eraser","lasso"].includes(prefs.tool) && e.touches.length === 1) e.preventDefault();
 }, {passive:false});
@@ -1733,6 +1750,7 @@ function renderTools(){
   app.classList.toggle("mode-select", prefs.tool === "select");
   app.classList.toggle("mode-text", prefs.tool === "text");
   app.classList.toggle("mode-lasso", prefs.tool === "lasso");
+  if (typeof placeRuler === "function") placeRuler();
   app.classList.toggle("finger", !prefs.pencilOnly);
   const sw = $("swatches"), sz = $("sizes"); sw.textContent = ""; sz.textContent = "";
   if (prefs.tool === "text"){ renderTextTools(sw, sz); return; }
@@ -2848,6 +2866,7 @@ function handleAt(p){
 const lassoPointer = e => prefs.tool === "lasso" && cur && !(e.pointerType === "touch" && prefs.pencilOnly) && !(e.pointerType === "mouse" && e.button !== 0);
 scroller.addEventListener("pointerdown", e => {
   if (!lassoPointer(e) || e.target.closest(".selbar")) return;
+  if (lassoDrag) return;
   e.preventDefault();
   try{ scroller.setPointerCapture(e.pointerId); }catch(_){}
   const p = toPage(e), b = selBox(), h = sel && handleAt(p);
@@ -3085,8 +3104,8 @@ const RL = 640, RWD = 72;
 prefs.ruler = Object.assign({on:false, x:null, y:null, a:0}, prefs.ruler || {});
 const rulerEl = $("ruler");
 function placeRuler(){
-  const on = !!(cur && prefs.ruler.on);
-  rulerEl.hidden = !on; $("rulerBtn") && $("rulerBtn").classList.toggle("on", on);
+  const on = !!(cur && prefs.ruler.on && ["pen", "hl"].includes(prefs.tool));
+  rulerEl.hidden = !on; $("rulerBtn") && $("rulerBtn").classList.toggle("on", !!prefs.ruler.on);
   if (!on) return;
   const r = prefs.ruler;
   rulerEl.style.transform = `translate(${r.x - RL/2}px, ${r.y - RWD/2}px) rotate(${r.a}deg)`;
@@ -3412,6 +3431,14 @@ $("paperBtn").onclick = e => menu(e.currentTarget, m => {
   paint();
 });
 $("moreBtn").onclick = e => menu(e.currentTarget, m => {
+  const mb = e.currentTarget;
+  if ($("main").clientWidth <= 600){   // on phones these buttons live here
+    label(m, "넣기 · 내보내기");
+    item(m, "사진 넣기", "", () => $("file").click());
+    item(m, "드로잉 참고 자료", "동작·표정·형태·가이드", () => $("refBtn").onclick({currentTarget:mb}));
+    item(m, "캡처", "", () => $("capBtn").onclick({currentTarget:mb}));
+    item(m, "공유 · PDF", "", () => $("shareBtn").onclick({currentTarget:mb}));
+  }
   label(m, "툴바");
   item(m, prefs.dock === "bottom" ? "툴바를 위로" : "툴바를 아래로", "왼쪽 손잡이를 끌어서 옮길 수도 있어요", () => setDock(prefs.dock === "bottom" ? "top" : "bottom"));
   label(m, "페이지에 보이기");
@@ -3440,6 +3467,8 @@ $("moreBtn").onclick = e => menu(e.currentTarget, m => {
   const sw = document.createElement("button"); sw.className = "switch" + (prefs.pencilOnly ? " on":""); sw.setAttribute("role","switch"); sw.setAttribute("aria-checked", prefs.pencilOnly); sw.setAttribute("aria-label","펜슬로만 그리기");
   sw.onclick = () => { prefs.pencilOnly = !prefs.pencilOnly; savePrefs(); sw.classList.toggle("on", prefs.pencilOnly); sw.setAttribute("aria-checked", prefs.pencilOnly); sub.textContent = prefs.pencilOnly ? "손가락은 화면 넘기기에 써요" : "손가락으로도 그려요"; renderTools(); };
   row.append(tw, sw); m.append(row);
+  label(m, "도움말");
+  item(m, "사용법 보기", "도구와 기능을 짧게 소개해요", () => showWelcome());
   label(m, "백업");
   item(m, "전체 백업 저장", "모든 노트와 폴더를 파일 하나로 저장해요 (.json)", exportBackup);
   item(m, "백업 불러오기", "백업 파일의 노트를 다시 넣어요. 같은 노트는 더 최근 것만 남겨요", () => $("backupFile").click());
@@ -3576,6 +3605,28 @@ function applyShow(){
   app.classList.toggle("no-title", !prefs.show.title);
   app.classList.toggle("no-date", !prefs.show.date);
   if (cur){ thumbDirty = true; requestDraw(); }
+}
+function showWelcome(){
+  closeMenu();
+  const scrim = document.createElement("div"); scrim.className = "scrim"; scrim.style.background = "#0004";
+  const box = document.createElement("div"); box.className = "confirm welcome"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "사용법");
+  const h = document.createElement("h3"); h.textContent = "필기 노트 사용법";
+  const ul = document.createElement("ul");
+  for (const [b, t] of [
+    ["펜·연필·붓", "툴바의 펜에서 붓 종류를 골라요. 선을 긋고 펜을 잠깐 멈추면 직선·원·사각형으로 바뀌어요."],
+    ["올가미", "필기를 둘러서 고르면 옮기고, 크기·색을 바꾸고, 복사할 수 있어요."],
+    ["글쓰기", "T를 고르고 종이 아무 곳이나 누르면 글상자가 생겨요."],
+    ["쪽", "위쪽 ▦ 버튼으로 쪽 목록을 열어 쪽을 넣고, 옮기고, PDF·사진을 불러와요."],
+    ["실행 취소", "⟲ 버튼이나 ⌘Z로 되돌려요. 노트는 저절로 저장돼요."]]){
+    const li = document.createElement("li"); const bb = document.createElement("b"); bb.textContent = b; li.append(bb, document.createTextNode(t)); ul.append(li);
+  }
+  const q = document.createElement("p"); q.className = "wq"; q.textContent = "무엇으로 그리세요?";
+  const acts = document.createElement("div"); acts.className = "acts";
+  const close = () => { scrim.remove(); box.remove(); prefs.welcomed = true; savePrefs(); renderTools(); };
+  const pick = (label, pencil, sub) => { const b = document.createElement("button"); b.className = "btn line wbtn" + (prefs.pencilOnly === pencil ? " on" : ""); const t = document.createElement("span"); t.textContent = label; const sm = document.createElement("small"); sm.textContent = sub; b.append(t, sm); b.onclick = () => { prefs.pencilOnly = pencil; close(); }; return b; };
+  acts.append(pick("애플 펜슬·스타일러스", true, "손가락은 화면 넘기기"), pick("손가락·마우스", false, "손가락으로 그리기"));
+  box.append(h, ul, q, acts); scrim.onclick = close;
+  document.body.append(scrim, box);
 }
 function confirmBox(title, text, okLabel, onOk){
   closeMenu();
@@ -4587,6 +4638,7 @@ applyShow();
 showHome(true);
 boot();
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+if (!prefs.welcomed) setTimeout(showWelcome, 400);
 })();
 </script>
 
