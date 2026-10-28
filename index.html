@@ -185,7 +185,9 @@ button{font:inherit;color:inherit}
 .img .missing{width:100%;height:100%;display:grid;place-items:center;border:1px dashed var(--border);color:var(--muted);font-size:13px}
 .mode-draw .body,.mode-draw .title,.mode-select .body{pointer-events:none}
 .mode-draw .stage,.mode-select .stage{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.mode-draw.finger .scroller{touch-action:none}
+.mode-draw.finger .scroller,.mode-lasso.finger .scroller{touch-action:none}
+.mode-lasso .stage{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.mode-lasso .scroller{cursor:crosshair}
 .texts{position:absolute;inset:0;pointer-events:none}
 .tbox{position:absolute;box-sizing:border-box;pointer-events:none;border:0 solid currentColor}
 .mode-text .tbox,.mode-select .tbox{pointer-events:auto}
@@ -230,6 +232,11 @@ button{font:inherit;color:inherit}
 .pp-foot button{border:1px solid var(--border);background:var(--paper);border-radius:9px;height:34px;font-size:12px;cursor:pointer;color:var(--fg)}
 .pp-empty{display:grid;gap:12px;font-size:13px;color:var(--muted);line-height:1.5;padding:8px 0}
 .app.pages-open .zoom{left:calc(196px + env(safe-area-inset-left,0px))}
+.selbar{position:absolute;z-index:6;display:flex;gap:2px;background:var(--paper);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:4px;white-space:nowrap}
+.selbar button{border:0;background:transparent;border-radius:8px;height:34px;padding:0 11px;font-size:14px;cursor:pointer;color:var(--fg);font-family:var(--f-body)}
+.selbar button:hover{background:var(--accent-soft)}
+.selbar .danger{color:var(--danger)}
+.tray-hint{font-size:13px;color:var(--muted);padding:0 10px;white-space:nowrap}
 canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 
 /* menus & sheets */
@@ -383,6 +390,9 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
         <button class="btn tool" data-tool="select" title="이미지 옮기기 (V)" aria-label="이미지 옮기기">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 3.5l13 7.2-5.6 1.6-2.6 5.4z"/></svg>
         </button>
+        <button class="btn tool" data-tool="lasso" title="올가미 (L) · 둘러서 골라 옮기고 크기·색을 바꿔요" aria-label="올가미">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 16.6C4.6 15.4 3 13.5 3 11.3 3 7.3 7 4 12 4s9 3.3 9 7.3-4 7.3-9 7.3c-.9 0-1.8-.1-2.6-.3" stroke-dasharray="2.6 2.6"/><path d="M9.4 18.3c0 1.3-1 2.2-2.3 2.2s-1.8-.8-1.8-1.6c0-1 .9-1.6 1.9-1.6"/></svg>
+        </button>
         <span class="sep"></span>
         <div class="swatches" id="swatches"></div>
         <span class="sep hide-narrow"></span>
@@ -459,6 +469,7 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
         <div class="pp-list" id="ppList"></div>
         <div class="pp-foot" id="ppFoot"><button id="ppAdd">＋ 빈 쪽</button><button id="ppImport">PDF·사진</button></div>
       </aside>
+      <div class="selbar" id="selBar" hidden></div>
       <span class="status" id="status" role="status"></span>
       <div class="zoom" id="zoom" aria-label="확대·축소"><button id="zOut" aria-label="축소">−</button><button id="zFit" title="화면에 맞추기">100%</button><button id="zIn" aria-label="확대">+</button></div>
     </div>
@@ -1149,6 +1160,7 @@ function fillEditor(){
   $("date").textContent = new Date(cur.createdAt).toLocaleDateString("ko-KR",{year:"numeric",month:"long",day:"numeric",weekday:"short"});
   applyPaper();
   selText = null; renderTexts(); textsSnap = JSON.stringify(cur.texts);
+  sel = null; lassoPath = null; selBar.hidden = true;
   renderImages(); autoGrow(); renderList(); updateUndo(); scroller.scrollTop = 0; requestDraw();
 }
 function showHome(on){
@@ -1353,6 +1365,7 @@ function drawAll(){
   }
   const auto = inkAuto();
   for (const s of strokes){ if (s.bb[3] < top || s.bb[1] > bot) continue; drawStroke(ictx, s, auto); }
+  drawSelection(auto);
 }
 function colorOf(s, auto){ return s.c === "auto" ? auto : s.c; }
 function drawStroke(ctx, s, auto){
@@ -1524,7 +1537,7 @@ function wantsInk(e){
 // Stop the Apple Pencil from scrolling or triggering Scribble while drawing
 scroller.addEventListener("touchstart", e => {
   for (const t of e.touches){ if (t.touchType === "stylus"){ e.preventDefault(); return; } }
-  if (!prefs.pencilOnly && ["pen","hl","eraser"].includes(prefs.tool) && e.touches.length === 1) e.preventDefault();
+  if (!prefs.pencilOnly && ["pen","hl","eraser","lasso"].includes(prefs.tool) && e.touches.length === 1) e.preventDefault();
 }, {passive:false});
 scroller.addEventListener("touchmove", e => {
   for (const t of e.touches){ if (t.touchType === "stylus"){ e.preventDefault(); return; } }
@@ -1700,15 +1713,24 @@ function setTool(t){
   prefs.tool = t; savePrefs(); renderTools();
   if (t !== "select") selectImage(null);
   if (t !== "text") deselectText();
+  if (t !== "lasso" && typeof clearLasso === "function") clearLasso();
 }
 function renderTools(){
   document.querySelectorAll(".tool").forEach(b => b.classList.toggle("on", b.dataset.tool === prefs.tool));
   app.classList.toggle("mode-draw", ["pen","hl","eraser"].includes(prefs.tool));
   app.classList.toggle("mode-select", prefs.tool === "select");
   app.classList.toggle("mode-text", prefs.tool === "text");
+  app.classList.toggle("mode-lasso", prefs.tool === "lasso");
   app.classList.toggle("finger", !prefs.pencilOnly);
   const sw = $("swatches"), sz = $("sizes"); sw.textContent = ""; sz.textContent = "";
   if (prefs.tool === "text"){ renderTextTools(sw, sz); return; }
+  if (prefs.tool === "lasso"){
+    const h = document.createElement("span"); h.className = "tray-hint";
+    h.textContent = sel ? selCount() + "개 고름 · 끌어서 옮기고 모서리로 크기를 바꿔요" : "필기·사진·글상자를 둘러서 고르세요";
+    sw.append(h);
+    if (lassoClip){ const pb = document.createElement("button"); pb.className = "btn brushbtn"; pb.textContent = "붙여넣기"; pb.title = "복사한 것을 화면 가운데에 놓아요 (⌘V)"; pb.onclick = pasteClip; sz.append(pb); }
+    return;
+  }
   const isHl = prefs.tool === "hl";
   if (prefs.tool === "eraser"){
     const seg = document.createElement("div"); seg.className = "seg2"; seg.setAttribute("role","group"); seg.setAttribute("aria-label","지우개 방식");
@@ -2415,6 +2437,11 @@ function setNoteState(st){
   cur.images = clone(st.images); cur.texts = clone(st.texts); cur.pages = clone(st.pages);
   cur.size = st.size; cur.orient = st.orient; cur.customMM = st.customMM; cur.paper = st.paper;
   selText = null; textsSnap = JSON.stringify(cur.texts); deriveText();
+  if (sel){   // keep a lasso choice that still exists after undo
+    const live = new Set(strokes); sel.strokes = sel.strokes.filter(x => live.has(x));
+    sel.images = sel.images.filter(id => cur.images.some(x => x.id === id)); sel.texts = sel.texts.filter(id => cur.texts.some(x => x.id === id));
+    if (!selCount()) sel = null;
+  }
   applyPaper(); renderImages(); renderTexts(); updateHeight(); requestDraw(); pagesChanged();
 }
 function withSnap(fn){
@@ -2725,6 +2752,210 @@ async function importFiles(files, mode){
   fillEditor(); markDirty();
   toast(bgs.length + "쪽짜리 노트를 만들었어요. 펜으로 바로 써 보세요.");
 }
+
+/* ---------- lasso: loop around ink, photos and text boxes to move, resize, recolor, copy or delete them ---------- */
+let lassoPath = null, sel = null, lassoDrag = null;
+const selBar = $("selBar");
+function inPoly(x, y, poly){
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// a text box's frame can be much wider than its words, so the lasso looks at where the letters are
+const measureCtx = document.createElement("canvas").getContext("2d");
+function textRect(t){
+  const pad = TPAD[t.style] || TPAD.none, bw = pad.b || 0, inner = t.w - 2*(pad.x + bw);
+  measureCtx.font = tFont(t);
+  const lines = wrapLines(measureCtx, t.text, inner), tw = Math.min(inner, Math.max(1, ...lines.map(l => measureCtx.measureText(l).width)));
+  const w = (t.style || "none") === "none" ? tw + 2*(pad.x + bw) : t.w;
+  const x0 = t.align === "center" ? t.x + (t.w - w)/2 : t.align === "right" ? t.x + t.w - w : t.x;
+  return [x0, t.y, x0 + w, t.y + (t.h || lines.length*tLH(t) + 2*(pad.y + bw))];
+}
+function selBox(){
+  if (!sel) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = r => { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[2]); y1 = Math.max(y1, r[3]); };
+  for (const s of sel.strokes) grow(s.bb);
+  for (const id of sel.images){ const im = cur.images.find(x => x.id === id); if (im) grow([im.x, im.y, im.x + im.w, im.y + im.h]); }
+  for (const id of sel.texts){ const t = cur.texts.find(x => x.id === id); if (t) grow(textRect(t)); }
+  return x0 === Infinity ? null : [x0, y0, x1, y1];
+}
+const selCount = () => sel ? sel.strokes.length + sel.images.length + sel.texts.length : 0;
+function clearLasso(){ if (!sel && !lassoPath) return; sel = null; lassoPath = null; selBar.hidden = true; drawLive(); requestDraw(); if (prefs.tool === "lasso") renderTools(); }
+function finishLasso(){
+  const poly = lassoPath; lassoPath = null; drawLive();
+  if (!poly || poly.length < 3){ clearLasso(); return; }
+  const strokesIn = strokes.filter(s => {
+    if (s.bb[2] < Math.min(...poly.map(p => p[0])) || s.bb[0] > Math.max(...poly.map(p => p[0]))) return false;
+    const step = Math.max(1, Math.floor(s.pts.length / 24)); let n = 0, k = 0;
+    for (let i = 0; i < s.pts.length; i += step){ k++; if (inPoly(s.pts[i][0], s.pts[i][1], poly)) n++; }
+    return n / k >= 0.5;
+  });
+  const imgsIn = cur.images.filter(im => !im.pending && inPoly(im.x + im.w/2, im.y + im.h/2, poly)).map(im => im.id);
+  const textsIn = cur.texts.filter(t => { if (!t.text.trim()) return false; const r = textRect(t); return inPoly((r[0] + r[2])/2, (r[1] + r[3])/2, poly); }).map(t => t.id);
+  sel = {strokes:strokesIn, images:imgsIn, texts:textsIn};
+  if (!selCount()){ sel = null; toast("고른 것이 없어요. 필기나 사진을 둘러 주세요."); }
+  requestDraw(); renderTools();
+}
+// apply a move/scale to everything chosen, from copies taken when the drag began
+function applySel(fn){
+  const o = lassoDrag.orig;
+  sel.strokes.forEach((s, i) => { s.pts = o.strokes[i].pts.map(p => { const [x, y] = fn(p[0], p[1]); return [x, y, p[2]]; }); s.w = o.strokes[i].w * (lassoDrag.k || 1); s.bb = bbox(s); });
+  for (const id of sel.images){ const im = cur.images.find(x => x.id === id), b = o.images[id]; if (!im || !b) continue;
+    const [x, y] = fn(b.x, b.y), k = lassoDrag.k || 1; Object.assign(im, {x:Math.round(x), y:Math.round(y), w:Math.round(b.w*k), h:Math.round(b.h*k)}); }
+  for (const id of sel.texts){ const t = cur.texts.find(x => x.id === id), b = o.texts[id]; if (!t || !b) continue;
+    const [x, y] = fn(b.x, b.y), k = lassoDrag.k || 1;
+    Object.assign(t, {x:Math.round(x), y:Math.round(y), w:Math.round(b.w*k), size:Math.max(6, Math.round(b.size*k*2)/2)}); if (b.lh) t.lh = Math.round(b.lh*k); }
+}
+function selSnapshot(){
+  const imgs = {}, txts = {};
+  for (const id of sel.images){ const im = cur.images.find(x => x.id === id); if (im) imgs[id] = {x:im.x, y:im.y, w:im.w, h:im.h}; }
+  for (const id of sel.texts){ const t = cur.texts.find(x => x.id === id); if (t) txts[id] = {x:t.x, y:t.y, w:t.w, size:t.size, lh:t.lh}; }
+  return {strokes:sel.strokes.map(s => ({pts:s.pts.map(p => p.slice()), w:s.w})), images:imgs, texts:txts};
+}
+function selChange(fn, keep){
+  commitTexts();
+  const before = noteState(); fn(); const after = noteState();
+  pushUndo({type:"snap", before, after, keepSel:!!keep});
+  textsSnap = JSON.stringify(cur.texts); deriveText();
+  renderImages(); renderTexts(); updateHeight(); requestDraw(); markDirty(); pagesChanged();
+}
+const HANDLES = ["nw", "ne", "sw", "se"];
+function handleAt(p){
+  const b = selBox(); if (!b) return null;
+  const r = 16 / S, pts = {nw:[b[0], b[1]], ne:[b[2], b[1]], sw:[b[0], b[3]], se:[b[2], b[3]]};
+  for (const h of HANDLES) if (Math.hypot(p[0] - pts[h][0], p[1] - pts[h][1]) <= r) return h;
+  return null;
+}
+const lassoPointer = e => prefs.tool === "lasso" && cur && !(e.pointerType === "touch" && prefs.pencilOnly) && !(e.pointerType === "mouse" && e.button !== 0);
+scroller.addEventListener("pointerdown", e => {
+  if (!lassoPointer(e) || e.target.closest(".selbar")) return;
+  e.preventDefault();
+  try{ scroller.setPointerCapture(e.pointerId); }catch(_){}
+  const p = toPage(e), b = selBox(), h = sel && handleAt(p);
+  if (sel && (h || (b && p[0] >= b[0] - 6/S && p[0] <= b[2] + 6/S && p[1] >= b[1] - 6/S && p[1] <= b[3] + 6/S))){
+    const anchor = h ? {nw:[b[2], b[3]], ne:[b[0], b[3]], sw:[b[2], b[1]], se:[b[0], b[1]]}[h] : null;
+    lassoDrag = {id:e.pointerId, start:p, kind:h ? "scale" : "move", anchor, box:b, orig:selSnapshot(), before:noteState(), k:1};
+    selBar.hidden = true;
+    return;
+  }
+  clearLasso();
+  lassoPath = [p]; lassoDrag = {id:e.pointerId, kind:"draw"};
+});
+scroller.addEventListener("pointermove", e => {
+  if (!lassoDrag || e.pointerId !== lassoDrag.id) return;
+  const p = toPage(e);
+  if (lassoDrag.kind === "draw"){ const l = lassoPath[lassoPath.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 2/S){ lassoPath.push(p); drawLassoPath(); } return; }
+  const dx = p[0] - lassoDrag.start[0], dy = p[1] - lassoDrag.start[1];
+  if (lassoDrag.kind === "move") applySel((x, y) => [x + dx, y + dy]);
+  else {
+    const [ax, ay] = lassoDrag.anchor, b = lassoDrag.box, w0 = b[2] - b[0], h0 = b[3] - b[1];
+    const sx = Math.abs(p[0] - ax) / Math.max(1, w0), sy = Math.abs(p[1] - ay) / Math.max(1, h0);
+    const k = Math.max(0.1, Math.min(8, Math.max(sx, sy))); lassoDrag.k = k;
+    applySel((x, y) => [ax + (x - ax)*k, ay + (y - ay)*k]);
+  }
+  renderImages(); renderTexts(); requestDraw();
+});
+function endLassoPointer(e){
+  if (!lassoDrag || e.pointerId !== lassoDrag.id) return;
+  const d = lassoDrag; lassoDrag = null;
+  if (d.kind === "draw"){ finishLasso(); return; }
+  commitTexts();
+  const after = noteState();
+  pushUndo({type:"snap", before:d.before, after, keepSel:true});
+  textsSnap = JSON.stringify(cur.texts); deriveText();
+  updateHeight(); markDirty(); pagesChanged(); requestDraw();
+}
+scroller.addEventListener("pointerup", endLassoPointer);
+scroller.addEventListener("pointercancel", endLassoPointer);
+function drawLassoPath(){
+  lctx.setTransform(1,0,0,1,0,0); lctx.clearRect(0, 0, liveCv.width, liveCv.height);
+  if (!lassoPath || lassoPath.length < 2) return;
+  viewXform(lctx);
+  lctx.beginPath(); lctx.moveTo(lassoPath[0][0], lassoPath[0][1]); for (const p of lassoPath) lctx.lineTo(p[0], p[1]); lctx.closePath();
+  lctx.fillStyle = "rgba(42,159,230,.08)"; lctx.fill();
+  lctx.setLineDash([6/S, 5/S]); lctx.lineWidth = 1.6/S; lctx.strokeStyle = "#2a9fe6"; lctx.stroke(); lctx.setLineDash([]);
+}
+// drawn after the ink: a glow on chosen strokes, the box and its corner handles
+function drawSelection(auto){
+  if (!sel){ selBar.hidden = true; return; }
+  const b = selBox(); if (!b){ clearLasso(); return; }
+  ictx.save(); ictx.shadowColor = "rgba(42,159,230,.85)"; ictx.shadowBlur = 6;
+  for (const s of sel.strokes) drawStroke(ictx, s, auto);
+  ictx.restore();
+  ictx.save(); ictx.setLineDash([6/S, 4/S]); ictx.lineWidth = 1.4/S; ictx.strokeStyle = "#2a9fe6";
+  ictx.strokeRect(b[0] - 4/S, b[1] - 4/S, b[2] - b[0] + 8/S, b[3] - b[1] + 8/S); ictx.setLineDash([]);
+  const r = 7/S;
+  for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]]){
+    ictx.beginPath(); ictx.arc(x, y, r, 0, Math.PI*2); ictx.fillStyle = "#fff"; ictx.fill(); ictx.lineWidth = 2.2/S; ictx.strokeStyle = "#2a9fe6"; ictx.stroke();
+  }
+  ictx.restore();
+  if (lassoDrag) return;
+  // the action bar floats above the box (below it near the top of the screen)
+  selBar.hidden = false;
+  const sx = OX + (b[0] + b[2])/2 * S - scroller.scrollLeft, top = TOPGAP + b[1]*S - scroller.scrollTop, bottom = TOPGAP + b[3]*S - scroller.scrollTop;
+  const bh = selBar.offsetHeight || 44, y = top - bh - 14 > 8 ? top - bh - 14 : Math.min(stage.clientHeight - bh - 8, bottom + 14);
+  selBar.style.left = Math.max(8, Math.min(stage.clientWidth - selBar.offsetWidth - 8, sx - selBar.offsetWidth/2)) + "px";
+  selBar.style.top = y + "px";
+}
+// copy / paste keep a copy across notes on this device
+const CLIP_KEY = "inkpad.lassoClip";
+function selToClip(){
+  const b = selBox();
+  return {box:b, strokes:sel.strokes.map(encodeStroke), images:sel.images.map(id => clone(cur.images.find(x => x.id === id))).filter(Boolean),
+    texts:sel.texts.map(id => clone(cur.texts.find(x => x.id === id))).filter(Boolean)};
+}
+function copySel(quiet){ if (!sel) return; const c = selToClip(); lassoClip = c; LS.set(CLIP_KEY, c); if (!quiet) toast("복사했어요. 붙여넣기는 올가미 도구에서 해요."); renderTools(); }
+let lassoClip = LS.get(CLIP_KEY);
+function deleteSel(){
+  if (!sel) return;
+  const set = new Set(sel.strokes), im = new Set(sel.images), tx = new Set(sel.texts);
+  selChange(() => { strokes = strokes.filter(s => !set.has(s)); cur.images = cur.images.filter(x => !im.has(x.id)); cur.texts = cur.texts.filter(x => !tx.has(x.id)); });
+  sel = null; selBar.hidden = true; requestDraw(); renderTools();
+}
+function cutSel(){ copySel(true); deleteSel(); toast("잘라냈어요. 붙여넣기로 다른 곳에 놓을 수 있어요."); }
+// place copies so their middle lands at (cx, cy)
+function placeClip(c, cx, cy){
+  const b = c.box, dx = cx - (b[0] + b[2])/2, dy = cy - (b[1] + b[3])/2;
+  const ns = c.strokes.map(o => { const s = decodeStroke(o); moveStroke(s, dx, dy); return s; });
+  const ni = c.images.map(im => Object.assign(clone(im), {id:newId(), x:Math.round(im.x + dx), y:Math.round(im.y + dy)}));
+  const nt = c.texts.map(t => Object.assign(clone(t), {id:newId(), x:Math.round(t.x + dx), y:Math.round(t.y + dy)}));
+  selChange(() => { strokes.push(...ns); cur.images.push(...ni); cur.texts.push(...nt); }, true);
+  sel = {strokes:ns, images:ni.map(x => x.id), texts:nt.map(x => x.id)};
+  if (prefs.tool !== "lasso") setTool("lasso"); else renderTools();
+  requestDraw();
+}
+function pasteClip(){
+  if (!lassoClip || !cur) return;
+  const cx = (scroller.scrollLeft + scroller.clientWidth/2 - OX)/S, cy = (scroller.scrollTop + scroller.clientHeight/2 - TOPGAP)/S;
+  placeClip(lassoClip, Math.max(40, Math.min(W - 40, cx)), Math.max(40, cy));
+}
+function duplicateSel(){ if (!sel) return; const c = selToClip(); placeClip(c, (c.box[0] + c.box[2])/2 + 24, (c.box[1] + c.box[3])/2 + 24); }
+function recolorSel(c){
+  if (!sel) return;
+  selChange(() => {
+    for (const s of sel.strokes) if (!(s.t === "h" && c === "auto")) s.c = c;
+    for (const id of sel.texts){ const t = cur.texts.find(x => x.id === id); if (t) t.color = c; }
+  }, true);
+}
+function renderSelBar(){
+  selBar.textContent = "";
+  const B = (label, title, fn, cls) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.setAttribute("aria-label", title); if (cls) b.className = cls; b.onpointerdown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); fn(b); }; selBar.append(b); return b; };
+  B("색", "색 바꾸기", b => menu(b, m => {
+    label(m, "고른 것의 색");
+    const g = document.createElement("div"); g.className = "cgrid"; m.append(g);
+    const ab = document.createElement("button"); ab.style.background = inkAuto(); ab.setAttribute("aria-label", "기본 잉크"); ab.onclick = () => { closeMenu(); recolorSel("auto"); }; g.append(ab);
+    for (const c of PEN_PALETTE){ const x = document.createElement("button"); x.style.background = c; x.setAttribute("aria-label", "색 " + c); x.onclick = () => { closeMenu(); recolorSel(c); }; g.append(x); }
+  }));
+  B("복사", "복사", () => copySel());
+  B("잘라내기", "잘라내기", cutSel);
+  B("복제", "옆에 하나 더 만들기", duplicateSel);
+  B("삭제", "삭제", deleteSel, "danger");
+}
+renderSelBar();
 
 /* ---------- export (capture / share) ---------- */
 async function renderNote(mode){
@@ -4135,6 +4366,11 @@ document.addEventListener("keydown", e => {
   if (mod && e.key.toLowerCase() === "s"){ e.preventDefault(); flushSave(); return; }
   if (typing) return;
   if (mod && e.key.toLowerCase() === "z"){ e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if (mod && cur && ["c","x","v","d"].includes(e.key.toLowerCase())){
+    const k = e.key.toLowerCase();
+    if (k === "v" && lassoClip){ e.preventDefault(); pasteClip(); return; }
+    if (sel){ e.preventDefault(); if (k === "c") copySel(); else if (k === "x") cutSel(); else if (k === "d") duplicateSel(); return; }
+  }
   if (mod || e.altKey) return;
   if ((e.key === "[" || e.key === "]") && cur && ["pen","hl","eraser"].includes(prefs.tool)){
     const kind = prefs.tool, cfg = sizeCfg(kind), v = toSlider(kind, cfg.w) + (e.key === "]" ? 5 : -5);
@@ -4144,7 +4380,11 @@ document.addEventListener("keydown", e => {
     const i = BRUSHES.findIndex(b => b[0] === prefs.pen.brush), nx = BRUSHES[(i + 1) % BRUSHES.length];
     setBrush(nx[0]); toast(nx[1]); return;
   }
-  const map = {t:"text", p:"pen", h:"hl", e:"eraser", v:"select"};
+  if (sel && cur){
+    if (e.key === "Backspace" || e.key === "Delete"){ e.preventDefault(); deleteSel(); return; }
+    if (e.key === "Escape"){ clearLasso(); return; }
+  }
+  const map = {t:"text", p:"pen", h:"hl", e:"eraser", v:"select", l:"lasso"};
   if (map[e.key.toLowerCase()] && cur){ setTool(map[e.key.toLowerCase()]); }
   if ((e.key === "Backspace" || e.key === "Delete") && selText && cur && prefs.tool === "select"){ removeText(selText); return; }
   if ((e.key === "Backspace" || e.key === "Delete") && selImg && cur){
@@ -4154,6 +4394,8 @@ document.addEventListener("keydown", e => {
 });
 
 /* ---------- go ---------- */
+// test hook, only with ?debug in the address
+if (/[?&]debug\b/.test(location.search)) window.inkpadDebug = {selBox:() => selBox(), view:() => ({OX, S, TOPGAP, top:scroller.scrollTop}), strokes:() => strokes.length, sel:() => sel && selCount()};
 applyShow();
 showHome(true);
 boot();
