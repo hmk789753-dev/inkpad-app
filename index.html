@@ -822,7 +822,7 @@ async function boot(){
   // People the share level doesn't let write (Viewers, visitors from outside the organization) keep notes on their own device instead.
   let cloud = false;
   // window.inkpadBackend: optional async function returning a store with the same methods as idbBackend()
-  // (subscribe, load, save, patch, remove, and optionally subscribeFolders/saveFolders). Step 2 plugs the server in here.
+  // (subscribe, load, save, patch, remove, and optionally subscribeFolders/saveFolders). A server plugs in here.
   if (typeof window.inkpadBackend === "function"){
     try{ store = await window.inkpadBackend(); }catch(e){ store = null; }
     if (store){ setWhere("ok", store.label || "내 계정에 자동 저장돼요"); }
