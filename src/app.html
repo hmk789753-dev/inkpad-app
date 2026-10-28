@@ -200,6 +200,25 @@ button{font:inherit;color:inherit}
 .menu .fontitem span{font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden}
 .menu .fontitem.on{background:var(--accent-soft)}
 .menu .fontitem.on b{color:var(--accent-ink)}
+.paper.paged{box-shadow:none}
+.addpage{position:absolute;transform:translateX(-50%);border:1.5px dashed var(--border);background:transparent;color:var(--muted);border-radius:12px;height:44px;padding:0 22px;font-size:14px;cursor:pointer;z-index:2}
+.addpage:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.pages-panel{position:absolute;z-index:7;left:0;top:0;bottom:0;width:184px;background:var(--rail);border-right:1px solid var(--border);display:flex;flex-direction:column;box-shadow:var(--shadow)}
+.pp-head{display:flex;align-items:center;justify-content:space-between;padding:10px 8px 6px 14px;font-size:13px}
+.pp-head button{border:0;background:transparent;border-radius:8px;width:30px;height:30px;cursor:pointer;color:var(--fg)}
+.pp-head button:hover{background:color-mix(in srgb,var(--fg) 8%,transparent)}
+.pp-list{flex:1;overflow:auto;padding:4px 14px 14px;display:grid;gap:14px;align-content:start;-webkit-overflow-scrolling:touch}
+.pp-item{position:relative;cursor:pointer;border-radius:6px}
+.pp-item canvas{display:block;width:100%;height:auto;border-radius:4px;background:#fff;box-shadow:0 1px 3px #1b283526;outline:2px solid transparent;outline-offset:2px}
+.pp-item.on canvas{outline-color:var(--accent)}
+.pp-no{display:block;text-align:center;font:500 11px var(--f-mono);color:var(--muted);margin-top:4px}
+.pp-item.on .pp-no{color:var(--accent-ink)}
+.pp-more{position:absolute;top:4px;right:4px;width:26px;height:26px;border:0;border-radius:7px;background:color-mix(in srgb,var(--paper) 90%,transparent);display:grid;place-items:center;cursor:pointer;color:var(--fg);box-shadow:0 1px 2px #1b28351f}
+.pp-more svg{width:16px;height:16px}
+.pp-foot{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;border-top:1px solid var(--border)}
+.pp-foot button{border:1px solid var(--border);background:var(--paper);border-radius:9px;height:34px;font-size:12px;cursor:pointer;color:var(--fg)}
+.pp-empty{display:grid;gap:12px;font-size:13px;color:var(--muted);line-height:1.5;padding:8px 0}
+.app.pages-open .zoom{left:calc(196px + env(safe-area-inset-left,0px))}
 canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 
 /* menus & sheets */
@@ -365,6 +384,9 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 <button class="btn" id="refBtn" title="드로잉 참고 자료" aria-label="참고 자료">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4.5" r="2"/><path d="M12 7v6.5M12 9l-4.5 3M12 9l4-2.5M12 13.5l-3.5 6.5M12 13.5l3.5 6"/></svg>
       </button>
+      <button class="btn" id="pagesBtn" title="쪽 보기·관리" aria-label="쪽 관리">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4" width="7" height="9" rx="1.2"/><rect x="13.5" y="4" width="7" height="9" rx="1.2"/><rect x="3.5" y="15.5" width="7" height="4.5" rx="1.2"/><rect x="13.5" y="15.5" width="7" height="4.5" rx="1.2"/></svg>
+      </button>
       <button class="btn" id="paperBtn" title="종이 무늬·색" aria-label="종이 바꾸기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14.5 3.5V8H19M9 12h7M9 15.5h7"/></svg>
       </button>
@@ -386,6 +408,7 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
       <canvas class="ink" id="bg"></canvas>
       <div class="scroller" id="scroller">
         <div class="sizer" id="sizer">
+          <button class="addpage" id="addPageBtn" hidden>＋ 쪽 추가</button>
           <div class="paper" id="paper">
             <div class="imgs" id="imgs"></div>
             <div class="texts" id="texts"></div>
@@ -417,6 +440,11 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
         </div>
         <span class="rw-resize" id="rwResize" aria-hidden="true"></span>
       </div>
+      <aside class="pages-panel" id="pagesPanel" hidden aria-label="쪽 목록">
+        <div class="pp-head"><b id="ppTitle">쪽</b><button id="ppClose" aria-label="쪽 목록 닫기">✕</button></div>
+        <div class="pp-list" id="ppList"></div>
+        <div class="pp-foot" id="ppFoot"><button id="ppAdd">＋ 빈 쪽</button><button id="ppImport">PDF·사진</button></div>
+      </aside>
       <span class="status" id="status" role="status"></span>
       <div class="zoom" id="zoom" aria-label="확대·축소"><button id="zOut" aria-label="축소">−</button><button id="zFit" title="화면에 맞추기">100%</button><button id="zIn" aria-label="확대">+</button></div>
     </div>
@@ -424,6 +452,7 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 </div>
 <input type="file" id="file" accept="image/*" hidden>
 <input type="file" id="backupFile" accept=".json,application/json" hidden>
+<input type="file" id="importFile" accept=".pdf,application/pdf,image/*" multiple hidden>
 
 <script>
 (() => {
@@ -465,7 +494,7 @@ if (!prefs.pen.brush) prefs.pen.brush = "pen";
 const UNIT = 820/210;
 const SIZES = [["free","무한","스크롤",null],["a3","A3","297×420",[297,420]],["a4","A4","210×297",[210,297]],["a5","A5","148×210",[148,210]],["a6","A6","105×148",[105,148]],
   ["b3","B3","364×515",[364,515]],["b4","B4","257×364",[257,364]],["b5","B5","182×257",[182,257]],["b6","B6","128×182",[128,182]],["letter","레터","216×279",[216,279]]];
-function sizeMM(note){ const n = note || cur; const f = SIZES.find(z => z[0] === ((n && n.size) || "free")); if (!f || !f[3]) return null; const [a,b] = f[3]; return (n.orient === "landscape") ? [b,a] : [a,b]; }
+function sizeMM(note){ const n = note || cur; if (n && n.size === "custom" && Array.isArray(n.customMM)) return n.customMM.slice(); const f = SIZES.find(z => z[0] === ((n && n.size) || "free")); if (!f || !f[3]) return null; const [a,b] = f[3]; return (n.orient === "landscape") ? [b,a] : [a,b]; }
 function pageDims(note){ const mm = sizeMM(note); return mm ? {w: Math.round(mm[0]*UNIT), h: Math.round(mm[1]*UNIT), mm} : {w:820, h:null, mm:null}; }
 const PAGE_M = 48;
 // Split the sheet into printed pages. Breaks land between text lines so no line is cut in half.
@@ -541,18 +570,18 @@ function applyPaper(){
 const LAYOUTS = {fourcut:1, sixcut:1, comic:1, story:1, conti:1};
 let blockCache = {H:0, regs:null};
 function layoutBlocks(H){
-  if (regions && regions.length && cur && pageDims().h) return regions;
   if (blockCache.H !== H) blockCache = {H, regs:pageRegions(Math.round(297*UNIT), H)};   // endless notes use A4-sized pages, like their PDF
   return blockCache.regs;
 }
-function drawLayouts(ctx, pat, c, y0, y1, H, t){
-  const regs = layoutBlocks(H), g = 14, x0 = 40, x1 = W - 40, lw = Math.max(1.4, t*2);
+function drawLayouts(ctx, pat, c, y0, y1, H, t, pinfo){
+  const regs = pinfo ? [{start:0, end:H}] : layoutBlocks(H), g = 14, x0 = 40, x1 = W - 40, lw = Math.max(1.4, t*2);
   const mono = (getComputedStyle(document.documentElement).getPropertyValue("--f-mono") || "monospace").trim();
   const box = (x, y, w, h) => { ctx.strokeRect(x, y, w, h); };
   const tag = (txt, x, y) => { ctx.save(); ctx.fillStyle = c.strong; ctx.font = `600 11px ${mono}`; ctx.textBaseline = "top"; ctx.fillText(txt, x, y); ctx.restore(); };
   const lines = (x, y, w, n, gap) => { for (let k=0;k<n;k++) ctx.fillRect(x, y + gap*(k+1), w, Math.max(1, t)); };
   ctx.lineWidth = lw; ctx.strokeStyle = c.strong; ctx.fillStyle = c.line;
   regs.forEach((rg, bi) => {
+    if (pinfo) bi = pinfo.index;
     if (rg.end < y0 - 4 || rg.start > y1 + 4) return;
     const top = bi === 0 ? (showHead() ? BODY_TOP - 6 : 36) : rg.start + 18, bot = rg.end - 18, h = bot - top, w = x1 - x0;
     if (h < 120) return;
@@ -597,8 +626,8 @@ function drawLayouts(ctx, pat, c, y0, y1, H, t){
     }
   });
 }
-function drawPattern(ctx, pat, c, y0, y1, H, t){
-  if (LAYOUTS[pat]){ ctx.save(); drawLayouts(ctx, pat, c, y0, y1, H, t); ctx.restore(); return; }
+function drawPattern(ctx, pat, c, y0, y1, H, t, pinfo){
+  if (LAYOUTS[pat]){ ctx.save(); drawLayouts(ctx, pat, c, y0, y1, H, t, pinfo); ctx.restore(); return; }
   const hl = (y, col) => { if (y >= y0 - 2 && y <= y1 + 2){ ctx.fillStyle = col || c.line; ctx.fillRect(0, y, W, t); } };
   const vl = (x, a, b, col) => { const ya = Math.max(a, y0), yb = Math.min(b, y1); if (yb > ya){ ctx.fillStyle = col || c.line; ctx.fillRect(x, ya, t, yb - ya); } };
   const margin = c.dark ? "#b9676a" : "#e79a9a";
@@ -951,6 +980,7 @@ function dropTarget(el, fid){
   el.addEventListener("dragleave", () => el.classList.remove("drop"));
   el.addEventListener("drop", e => { el.classList.remove("drop"); const id = e.dataTransfer.getData(DRAG_T); if (!id) return; e.preventDefault(); const n = notes.find(x => x.id === id); if (n && folderOf(n) !== (fid || null)) moveNote(id, fid); });
 }
+const ICON_IMPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7a2 2 0 00-2 2v13a2 2 0 002 2h10a2 2 0 002-2v-10z"/><path d="M14 3.5v5h5M12 11.5v6M9.5 15l2.5 2.5 2.5-2.5"/></svg>';
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>';
 const ICON_NEWFOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>';
 function renderCrumbs(){
@@ -1013,7 +1043,10 @@ function renderList(){
   const inView = n => q ? true : folderOf(n) === curFolder;   // a search looks through every folder
   const shown = notes.filter(n => !n.trashed && match(n) && inView(n)).sort((a,b) => (b.updatedAt||0) - (a.updatedAt||0));
   if (!q && !curFolder) sectionLabel(list, "노트");
-  if (!q) list.append(newCard("", ICON_PLUS, curFolder ? "이 폴더에 새 노트" : "새 노트", createNote));
+  if (!q){
+    list.append(newCard("", ICON_PLUS, curFolder ? "이 폴더에 새 노트" : "새 노트", createNote));
+    list.append(newCard("import", ICON_IMPORT, "PDF·사진 불러오기", () => importPick("new")));
+  }
   else if (!shown.length){
     const e = document.createElement("div"); e.className = "list-empty"; e.textContent = "검색 결과 없음"; list.append(e);
   }
@@ -1061,7 +1094,7 @@ async function createNote(){
   await flushSave();
   const t = Date.now();
   const fid = trashView ? null : (folderById(curFolder) ? curFolder : null);
-  cur = {id:newId(), title:"", text:"", paper:"plain", paperColor:"default", size:"a4", orient:"portrait", images:[], texts:[], folder:fid, createdAt:t, updatedAt:t};
+  cur = {id:newId(), title:"", text:"", paper:"plain", paperColor:"default", size:"a4", orient:"portrait", images:[], texts:[], pages:[newPage()], folder:fid, createdAt:t, updatedAt:t};
   strokes = []; undo=[]; redo=[];
   notes.unshift({id:cur.id, title:"", text:"", updatedAt:t, createdAt:t, images:[], strokeCount:0, folder:fid});
   prefs.last = cur.id; savePrefs();
@@ -1078,9 +1111,10 @@ async function openNote(id){
   if (draft && (!data || (draft.updatedAt||0) > (data.updatedAt||0))) data = draft;
   if (!data){ setStatus(""); toast("노트를 열 수 없어요. 다른 기기에서 지워졌을 수 있어요."); return; }
   thumbDirty = false;
-  cur = {id, thumb:data.thumb||null, title:data.title||"", text:data.text||"", paper:data.paper||"ruled", paperColor:data.paperColor||"default", size:data.size||"free", orient:data.orient||"portrait", images:data.images||[], texts:migrateText(data), folder:data.folder||null, createdAt:data.createdAt||Date.now(), updatedAt:data.updatedAt||Date.now()};
+  cur = {id, thumb:data.thumb||null, title:data.title||"", text:data.text||"", paper:data.paper||"ruled", paperColor:data.paperColor||"default", size:data.size||"free", orient:data.orient||"portrait", images:data.images||[], texts:migrateText(data), customMM:data.customMM||null, folder:data.folder||null, createdAt:data.createdAt||Date.now(), updatedAt:data.updatedAt||Date.now()};
   strokes = [];
   for (const c of (data.ink||[])){ try{ for (const o of JSON.parse(c)) strokes.push(decodeStroke(o)); }catch(e){} }
+  migratePages(data);
   undo=[]; redo=[];
   loadedAt = cur.updatedAt;
   prefs.last = id; savePrefs();
@@ -1143,7 +1177,7 @@ async function makeThumb(){
   return c.toDataURL("image/jpeg", 0.72);
 }
 function snapshotNote(withInk){
-  const o = {schema:NOTE_SCHEMA, thumb:cur.thumb || null, id:cur.id, title:cur.title, text:cur.text, paper:cur.paper, paperColor:cur.paperColor||"default", size:cur.size||"free", orient:cur.orient||"portrait", images:cur.images.filter(i => !i.pending), texts:(cur.texts || []).filter(t => t.text.trim()), folder:cur.folder || null, createdAt:cur.createdAt, updatedAt:cur.updatedAt, strokeCount:strokes.length, dev:devId};
+  const o = {schema:NOTE_SCHEMA, thumb:cur.thumb || null, id:cur.id, title:cur.title, text:cur.text, paper:cur.paper, paperColor:cur.paperColor||"default", size:cur.size||"free", orient:cur.orient||"portrait", images:cur.images.filter(i => !i.pending), texts:(cur.texts || []).filter(t => t.text.trim()), pages:cur.pages || [], customMM:cur.customMM || null, folder:cur.folder || null, createdAt:cur.createdAt, updatedAt:cur.updatedAt, strokeCount:strokes.length, dev:devId};
   if (withInk) o.ink = chunkInk(strokes);
   return o;
 }
@@ -1196,13 +1230,16 @@ let S = 1, OX = 0, pageH = 1200;
 const TOPGAP = 16;
 let fitS = 1;
 function layout(){
-  const cw = scroller.hidden || !scroller.clientWidth ? stage.clientWidth : scroller.clientWidth;
+  const full = scroller.hidden || !scroller.clientWidth ? stage.clientWidth : scroller.clientWidth;
+  // on wide screens the page list sits beside the sheet; on narrow ones it covers it
+  const side = (typeof panelOpen !== "undefined" && panelOpen && full > 720) ? 184 : 0, cw = full - side;
   const gutter = Math.max(12, Math.min(32, cw*0.03));
   fitS = Math.min(Math.max(240, cw - 2*gutter) / W, 1.1);
   S = fitS * (prefs.zoom || 1);
   OX = Math.max(gutter, (cw - W*S)/2);
   if (W*S + 2*gutter <= cw) OX = (cw - W*S)/2;
-  sizer.style.width = Math.max(cw, W*S + 2*gutter) + "px";
+  OX += side;
+  sizer.style.width = Math.max(full, side + W*S + 2*gutter) + "px";
   $("zFit").textContent = Math.round(S*100) + "%";
   paper.style.transform = `translate(${OX}px,${TOPGAP}px) scale(${S})`;
   paper.style.setProperty("--inv", (1/S).toFixed(4));
@@ -1223,11 +1260,13 @@ function contentBottom(){
 let regions = null;
 function updateHeight(){
   const minH = (scroller.clientHeight - TOPGAP*2) / S;
-  const d = cur ? pageDims() : {h:null};
-  if (d.h){ regions = pageRegions(d.h, contentBottom() + 64); pageH = regions[regions.length-1].end; }
-  else { regions = null; pageH = Math.max(Math.ceil((contentBottom() + 480) / LINE) * LINE, Math.ceil(minH/LINE)*LINE, 1056); }
+  regions = null;
+  if (cur && paged()){ const n = pageCount(); pageH = n*PHt() + (n - 1)*PGAP; }
+  else pageH = Math.max(Math.ceil((contentBottom() + 480) / LINE) * LINE, Math.ceil(minH/LINE)*LINE, 1056);
   paper.style.height = pageH + "px";
-  sizer.style.height = (pageH*S + TOPGAP*2) + "px";
+  paper.classList.toggle("paged", !!(cur && paged()));
+  sizer.style.height = (pageH*S + TOPGAP*2 + (cur && paged() ? 84 : 0)) + "px";
+  if (typeof placeAddPage === "function") placeAddPage();
   bodyEl.style.height = Math.max(64, pageH - BODY_TOP - (regions ? 8 : 40)) + "px";
 }
 /* zoom */
@@ -1284,22 +1323,20 @@ function drawAll(){
   // paper
   const def = paperDef(false);
   viewXform(bctx);
-  bctx.save(); bctx.beginPath();
-  if (bctx.roundRect) bctx.roundRect(0, 0, W, pageH, 6); else bctx.rect(0, 0, W, pageH);
-  bctx.fillStyle = def.bg; bctx.fill(); bctx.clip();
-  drawPattern(bctx, cur.paper, def, Math.max(0, top), Math.min(pageH, bot), pageH, Math.max(1, 0.8/S));
-  if (regions && regions.length){
-    bctx.save();
-    const n = regions.length, t = Math.max(1, 1/S);
-    bctx.fillStyle = def.strong; bctx.font = `500 ${Math.max(10, 11/S)}px ${getComputedStyle(document.documentElement).getPropertyValue("--f-mono")}`; bctx.textAlign = "right"; bctx.textBaseline = "bottom";
-    regions.forEach((rg, i) => {
-      if (rg.end < top - 20 || rg.end > bot + 20) return;
-      if (i < n - 1){ for (let x = 0; x < W; x += 14) bctx.fillRect(x, rg.end - t/2, 8, t*1.4); }
-      if (prefs.show.pageNo){ bctx.globalAlpha = 0.9; bctx.fillText((i+1) + " / " + n + "쪽", W - 10, rg.end - 4); bctx.globalAlpha = 1; }
-    });
+  if (paged()){
+    for (const i of pagesInRange(top, bot)){
+      bctx.save(); bctx.shadowColor = "rgba(27,40,53,.18)"; bctx.shadowBlur = 14; bctx.shadowOffsetY = 3;
+      bctx.fillStyle = def.bg; bctx.fillRect(0, pageTop(i), W, PHt()); bctx.restore();
+      const pg = cur.pages[i];
+      drawPageSheet(bctx, def, i, top, bot, Math.max(1, 0.8/S), pg && pg.bg ? bgImage(bgSrc(pg.bg)) : null);
+    }
+  } else {
+    bctx.save(); bctx.beginPath();
+    if (bctx.roundRect) bctx.roundRect(0, 0, W, pageH, 6); else bctx.rect(0, 0, W, pageH);
+    bctx.fillStyle = def.bg; bctx.fill(); bctx.clip();
+    drawPattern(bctx, cur.paper, def, Math.max(0, top), Math.min(pageH, bot), pageH, Math.max(1, 0.8/S));
     bctx.restore();
   }
-  bctx.restore();
   const auto = inkAuto();
   for (const s of strokes){ if (s.bb[3] < top || s.bb[1] > bot) continue; drawStroke(ictx, s, auto); }
 }
@@ -1632,6 +1669,8 @@ function applyAction(a, reverse){
     cur.images = JSON.parse(JSON.stringify(reverse ? a.before : a.after));
     for (const im of cur.images) if (im.pending && resolvedImg.has(im.id)){ Object.assign(im, resolvedImg.get(im.id)); delete im.pending; }
     renderImages();
+  } else if (a.type === "snap"){
+    setNoteState(reverse ? a.before : a.after);
   } else if (a.type === "texts"){
     cur.texts = clone(reverse ? a.before : a.after); selText = null;
     textsSnap = JSON.stringify(cur.texts); deriveText(); renderTexts();
@@ -2145,7 +2184,8 @@ function addText(x, y){
   const st = prefs.text, t = Object.assign({id:newId(), text:""}, {font:st.font, size:st.size, color:st.color, bold:st.bold, italic:st.italic, align:st.align, style:st.style});
   const pad = TPAD[t.style] || TPAD.none;
   // on lined paper, plain text of a normal size sits on the lines
-  if (t.style === "none" && t.size <= 24 && LINED.includes(cur.paper)){ t.lh = LINE; y = BODY_TOP + LINE*Math.floor((y - BODY_TOP) / LINE); }
+  const pi = pageIndexAt(y), ptop = pageTop(pi);
+  if (t.style === "none" && t.size <= 24 && LINED.includes(pagePaper(pi)) && !(cur.pages[pi] && cur.pages[pi].bg)){ t.lh = LINE; y = ptop + BODY_TOP + LINE*Math.floor((y - ptop - BODY_TOP) / LINE); }
   else y = y - Math.round(tLH(t) / 2) - pad.y;
   t.x = Math.round(Math.max(0, Math.min(W - 60, x - pad.x)));
   t.y = Math.round(Math.max(0, y));
@@ -2328,23 +2368,373 @@ function drawTexts(ctx, def, y0, y1){
   }
 }
 
+/* ---------- pages: a paged note is a stack of separate sheets with a gap between them ---------- */
+const PGAP = 28;
+const paged = () => !!(cur && pageDims().h);
+const PHt = () => pageDims().h || 0;
+const pageStep = () => PHt() + PGAP;
+const pageCount = () => paged() ? Math.max(1, (cur.pages || []).length) : 1;
+const pageTop = i => paged() ? i * pageStep() : 0;
+function pageIndexAt(y){ if (!paged()) return 0; return Math.max(0, Math.min(pageCount() - 1, Math.floor((y + PGAP/2) / pageStep()))); }
+function pagesInRange(y0, y1){ const out = []; for (let i = 0; i < pageCount(); i++){ const t = pageTop(i); if (t + PHt() >= y0 && t <= y1) out.push(i); } return out; }
+const pagePaper = i => (cur.pages && cur.pages[i] && cur.pages[i].paper) || cur.paper;
+const newPage = extra => Object.assign({id:newId(), paper:null, bg:null}, extra || {});
+const bgSrc = bg => bg ? (bg.src || (bg.asset ? "/_blob/" + bg.asset : "")) : "";
+// where each piece sits: its middle decides which page it belongs to
+const strokeMidY = s => (s.bb[1] + s.bb[3]) / 2;
+const imgMidY = im => im.y + im.h / 2;
+const textMidY = t => t.y + (t.h || tLH(t)) / 2;
+function moveStroke(s, dx, dy){ for (const p of s.pts){ p[0] += dx; p[1] += dy; } s.bb = bbox(s); }
+// move every piece by dy(middleY); a null dy removes the piece
+function relocate(dyOf){
+  strokes = strokes.filter(s => { const d = dyOf(strokeMidY(s)); if (d === null) return false; if (d) moveStroke(s, 0, d); return true; });
+  cur.images = cur.images.filter(im => { const d = dyOf(imgMidY(im)); if (d === null) return false; im.y += d; return true; });
+  cur.texts = cur.texts.filter(t => { const d = dyOf(textMidY(t)); if (d === null) return false; t.y += d; return true; });
+}
+// undo for page changes: a whole-note snapshot that keeps stroke objects, so older undo steps still find them
+function noteState(){
+  return {strokes:strokes.map(s => ({ref:s, pts:s.pts.map(p => p.slice()), w:s.w, c:s.c})), images:clone(cur.images), texts:clone(cur.texts),
+    pages:clone(cur.pages || []), size:cur.size, orient:cur.orient, customMM:cur.customMM || null, paper:cur.paper};
+}
+function setNoteState(st){
+  strokes = st.strokes.map(e => { e.ref.pts = e.pts.map(p => p.slice()); e.ref.w = e.w; e.ref.c = e.c; e.ref.bb = bbox(e.ref); return e.ref; });
+  cur.images = clone(st.images); cur.texts = clone(st.texts); cur.pages = clone(st.pages);
+  cur.size = st.size; cur.orient = st.orient; cur.customMM = st.customMM; cur.paper = st.paper;
+  selText = null; textsSnap = JSON.stringify(cur.texts); deriveText();
+  applyPaper(); renderImages(); renderTexts(); updateHeight(); requestDraw(); pagesChanged();
+}
+function withSnap(fn){
+  commitTexts(); if (typeof clearLasso === "function") clearLasso();
+  const before = noteState(); fn(); const after = noteState();
+  applyPaper();
+  pushUndo({type:"snap", before, after});
+  selText = null; textsSnap = JSON.stringify(cur.texts); deriveText();
+  renderImages(); renderTexts(); updateHeight(); requestDraw(); markDirty(); pagesChanged();
+}
+function addPage(at, extra){
+  at = Math.max(0, Math.min(pageCount(), at));
+  withSnap(() => {
+    const step = pageStep();
+    relocate(y => pageIndexAt(y) >= at ? step : 0);
+    cur.pages.splice(at, 0, newPage(extra));
+  });
+  return at;
+}
+function deletePage(i){
+  if (pageCount() <= 1){ toast("쪽이 하나뿐이라 지울 수 없어요."); return; }
+  withSnap(() => {
+    const step = pageStep();
+    relocate(y => { const p = pageIndexAt(y); return p === i ? null : p > i ? -step : 0; });
+    cur.pages.splice(i, 1);
+  });
+  toast((i + 1) + "쪽을 지웠어요.", "되돌리기", doUndo);
+}
+function duplicatePage(i){
+  const step = pageStep();
+  const sCopies = strokes.filter(s => pageIndexAt(strokeMidY(s)) === i).map(s => { const n = decodeStroke(encodeStroke(s)); moveStroke(n, 0, step); return n; });
+  const iCopies = cur.images.filter(im => pageIndexAt(imgMidY(im)) === i).map(im => Object.assign(clone(im), {id:newId(), y:im.y + step}));
+  const tCopies = cur.texts.filter(t => pageIndexAt(textMidY(t)) === i).map(t => Object.assign(clone(t), {id:newId(), y:t.y + step}));
+  const src = cur.pages[i];
+  withSnap(() => {
+    relocate(y => pageIndexAt(y) > i ? step : 0);
+    cur.pages.splice(i + 1, 0, newPage({paper:src.paper, bg:src.bg ? clone(src.bg) : null}));
+    strokes.push(...sCopies); cur.images.push(...iCopies); cur.texts.push(...tCopies);
+  });
+}
+function movePage(i, j){
+  const n = pageCount(); if (j < 0 || j >= n || i === j) return;
+  const order = [...Array(n).keys()]; order.splice(i, 1); order.splice(j, 0, i);
+  const where = order.map((_, k) => order.indexOf(k));   // old index → new index
+  withSnap(() => {
+    const step = pageStep();
+    relocate(y => { const p = pageIndexAt(y); return (where[p] - p) * step; });
+    cur.pages = order.map(k => cur.pages[k]);
+  });
+}
+function setPagePaper(i, key){
+  withSnap(() => { cur.pages[i].paper = key; });
+}
+// page size changes keep each piece on its page (or, for the endless sheet, in reading order)
+function changeSize(size, orient){
+  const was = {paged:paged(), PH:PHt(), step:pageStep(), n:pageCount()};
+  if (was.paged && size === "free" && (cur.pages || []).some(p => p.bg)){ toast("PDF나 사진이 깔린 쪽이 있어서 무한 크기로 바꿀 수 없어요."); return false; }
+  withSnap(() => {
+    const where = y => { if (!was.paged) return {y}; const p = Math.max(0, Math.min(was.n - 1, Math.floor((y + PGAP/2) / was.step))); return {p, l:y - p*was.step}; };
+    const plan = [];
+    for (const s of strokes) plan.push([where(strokeMidY(s)), d => moveStroke(s, 0, d), strokeMidY(s)]);
+    for (const im of cur.images) plan.push([where(imgMidY(im)), d => { im.y += d; }, imgMidY(im)]);
+    for (const t of cur.texts) plan.push([where(textMidY(t)), d => { t.y += d; }, textMidY(t)]);
+    cur.size = size; if (orient) cur.orient = orient;
+    if (size !== "custom") delete cur.customMM;
+    const now = paged(), PH = PHt(), step = pageStep();
+    let n = 1;
+    for (const [w, move, oldY] of plan){
+      let y;
+      if (was.paged && now) y = w.p*step + w.l;
+      else if (was.paged && !now) y = w.p*was.PH + w.l;
+      else if (!was.paged && now){ const p = Math.max(0, Math.floor(w.y / PH)); y = p*step + (w.y - p*PH); n = Math.max(n, p + 1); }
+      else y = w.y;
+      move(y - oldY);
+    }
+    if (now){ const keep = was.paged ? cur.pages : [cur.pages[0] || newPage()]; while (keep.length < Math.max(n, was.paged ? was.n : 1)) keep.push(newPage()); cur.pages = keep; }
+    else cur.pages = [cur.pages[0] || newPage()];
+  });
+  return true;
+}
+// notes saved before pages existed: their page breaks fell between text lines, so map each piece onto its page
+function migratePages(data){
+  if (Array.isArray(data.pages) && data.pages.length){ cur.pages = clone(data.pages); return; }
+  if (!paged()){ cur.pages = [newPage()]; return; }
+  const PH = PHt(), step = pageStep();
+  // the old sheet measured text by its lines, so work out each text box's real height first
+  const mc = document.createElement("canvas").getContext("2d");
+  const layoutOf = t => { const pad = TPAD[t.style] || TPAD.none, bw = pad.b || 0; mc.font = tFont(t); const lines = wrapLines(mc, t.text, t.w - 2*(pad.x + bw)); return {lines, pad, bw, lh:tLH(t)}; };
+  for (const t of cur.texts){ const L = layoutOf(t); t.h = L.lines.length*L.lh + 2*(L.pad.y + L.bw); }
+  const regs = pageRegions(PH, contentBottom() + 64);
+  const regOf = y => { let r = regs.findIndex(g => y < g.end); return r < 0 ? regs.length - 1 : r; };
+  // plain text that ran across an old page break is split there, as the old PDF printed it
+  const split = [];
+  for (const t of cur.texts){
+    const L = layoutOf(t);
+    if ((t.style || "none") !== "none" || L.lines.length < 2 || regOf(t.y) === regOf(t.y + t.h - 1)){ split.push(t); continue; }
+    let part = null;
+    L.lines.forEach((ln, k) => {
+      const y = t.y + L.pad.y + k*L.lh, r = regOf(y + L.lh/2);
+      if (!part || part.r !== r){ part = {r, box:Object.assign(clone(t), {id:newId(), y, text:"", h:0})}; split.push(part.box); }
+      else part.box.text += "\n";
+      part.box.text += ln; part.box.h += L.lh;
+    });
+  }
+  cur.texts = split;
+  relocate(y => { const r = regOf(y); return r*step + (r ? PAGE_M : 0) - regs[r].start; });
+  cur.pages = regs.map(() => newPage());
+}
+const curPageIndex = () => pageIndexAt((scroller.scrollTop - TOPGAP)/S + scroller.clientHeight/S/2);
+function scrollToPage(i){ scroller.scrollTo({top:Math.max(0, pageTop(i)*S + TOPGAP - 8), behavior:"smooth"}); }
+
+/* page backgrounds (PDF pages and photos) */
+const bgCache = new Map();
+function bgImage(src){
+  if (!src) return null;
+  let e = bgCache.get(src);
+  if (!e){ e = {img:new Image(), ok:false}; e.img.onload = () => { e.ok = true; requestDraw(); pagesChanged(); }; e.img.src = src; bgCache.set(src, e); }
+  return e.ok ? e.img : null;
+}
+function drawBgFit(ctx, img, top, PH){
+  const k = Math.min(W / img.naturalWidth, PH / img.naturalHeight), w = img.naturalWidth*k, h = img.naturalHeight*k;
+  ctx.drawImage(img, (W - w)/2, top + (PH - h)/2, w, h);
+}
+// draw one page (sheet, background, pattern, page number) in page units
+function drawPageSheet(ctx, def, i, y0, y1, t, img){
+  const top = pageTop(i), PH = PHt(), pg = cur.pages[i] || {};
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, PH); ctx.clip();
+  ctx.fillStyle = def.bg; ctx.fillRect(0, top, W, PH);
+  if (img) drawBgFit(ctx, img, top, PH);
+  if (!pg.bg || pg.paper){ ctx.translate(0, top); drawPattern(ctx, pagePaper(i), def, Math.max(0, y0 - top), Math.min(PH, y1 - top), PH, t, {index:i}); ctx.translate(0, -top); }
+  if (prefs.show.pageNo){
+    ctx.fillStyle = def.fg; ctx.globalAlpha = .45; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.font = `400 11px ${(getComputedStyle(document.documentElement).getPropertyValue("--f-mono") || "monospace").trim()}`;
+    ctx.fillText((i + 1) + " / " + pageCount(), W/2, top + PH - 16); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+/* the "add a page" button under the last page, and the page panel */
+const addPageBtn = $("addPageBtn");
+addPageBtn.onclick = () => { const i = addPage(pageCount()); setTimeout(() => scrollToPage(i), 30); };
+function placeAddPage(){
+  addPageBtn.hidden = !paged();
+  if (!paged()) return;
+  addPageBtn.style.top = (TOPGAP + pageH*S + 18) + "px";
+  addPageBtn.style.left = (OX + W*S/2) + "px";
+}
+const pagesPanel = $("pagesPanel");
+let thumbT = null, panelOpen = false;
+function pagesChanged(){ if (panelOpen){ clearTimeout(thumbT); thumbT = setTimeout(renderPagesPanel, 500); } placeAddPage(); }
+$("pagesBtn").onclick = () => togglePages(!panelOpen);
+$("ppClose").onclick = () => togglePages(false);
+function togglePages(on){ panelOpen = on; pagesPanel.hidden = !on; app.classList.toggle("pages-open", on); layout(); placeAddPage(); if (on) renderPagesPanel(); }
+async function renderPagesPanel(){
+  if (!panelOpen || !cur) return;
+  const list = $("ppList"); list.textContent = "";
+  $("ppTitle").textContent = paged() ? "쪽 " + pageCount() + "개" : "쪽";
+  $("ppFoot").hidden = !paged();
+  if (!paged()){
+    const e = document.createElement("div"); e.className = "pp-empty";
+    e.textContent = "‘무한’ 크기 노트는 한 장으로 길게 이어져요. 쪽으로 나누려면 쪽 크기를 골라 주세요.";
+    const b = document.createElement("button"); b.className = "btn primary"; b.textContent = "A4로 바꾸기";
+    b.onclick = () => { if (changeSize("a4", "portrait")) renderPagesPanel(); };
+    e.append(b); list.append(e); return;
+  }
+  const here = curPageIndex(), PH = PHt(), k = 132 / W, def = paperDef(true);
+  for (let i = 0; i < pageCount(); i++){
+    const it = document.createElement("div"); it.className = "pp-item" + (i === here ? " on" : "");
+    const cv = document.createElement("canvas"); cv.width = Math.round(W*k*2); cv.height = Math.round(PH*k*2); cv.style.aspectRatio = W + " / " + PH;
+    const no = document.createElement("span"); no.className = "pp-no"; no.textContent = i + 1;
+    const mb = document.createElement("button"); mb.className = "pp-more"; mb.innerHTML = ICON_MORE; mb.setAttribute("aria-label", (i + 1) + "쪽 메뉴");
+    mb.onclick = ev => { ev.stopPropagation(); pageMenu(mb, i); };
+    it.append(cv, no, mb);
+    it.onclick = () => scrollToPage(i);
+    list.append(it);
+    const ctx = cv.getContext("2d"); ctx.scale(k*2, k*2); ctx.translate(0, -pageTop(i));
+    renderRegion(ctx, def, pageTop(i), pageTop(i) + PH, {pagesOnly:[i]}).catch(() => {});
+  }
+}
+function pageMenu(anchor, i){
+  menu(anchor, m => {
+    label(m, (i + 1) + "쪽");
+    item(m, "위에 빈 쪽 넣기", "", () => { addPage(i); scrollToPage(i); });
+    item(m, "아래에 빈 쪽 넣기", "", () => { addPage(i + 1); scrollToPage(i + 1); });
+    item(m, "이 쪽 복제", "필기·사진·글상자까지 그대로", () => { duplicatePage(i); scrollToPage(i + 1); });
+    item(m, "이 쪽 무늬 바꾸기", (cur.pages[i].paper ? "지금: " + (PATTERNS.find(p => p[0] === cur.pages[i].paper) || ["", "노트 기본"])[1] : "지금은 노트 기본 무늬"), () => pagePatternMenu(anchor, i));
+    if (i > 0) item(m, "위로 옮기기", "", () => { movePage(i, i - 1); scrollToPage(i - 1); });
+    if (i < pageCount() - 1) item(m, "아래로 옮기기", "", () => { movePage(i, i + 1); scrollToPage(i + 1); });
+    item(m, "이 쪽 지우기", "안의 필기·사진·글상자도 함께 지워져요", () => deletePage(i), "danger");
+  });
+}
+function pagePatternMenu(anchor, i){
+  menu(anchor, m => {
+    label(m, (i + 1) + "쪽 무늬");
+    const grid = document.createElement("div"); grid.className = "pgrid"; m.append(grid);
+    const opts = [[null, "노트 기본"]].concat(PATTERNS);
+    for (const [k, t] of opts){
+      const b = document.createElement("button"); const on = (cur.pages[i].paper || null) === k; b.className = on ? "on" : "";
+      const cv = document.createElement("canvas"); paperThumb(cv, k || cur.paper, cur.paperColor);
+      const sp = document.createElement("span"); sp.textContent = t; b.append(cv, sp);
+      b.onclick = () => { closeMenu(); setPagePaper(i, k); };
+      grid.append(b);
+    }
+  });
+}
+$("ppAdd").onclick = () => { const i = addPage(curPageIndex() + 1); scrollToPage(i); };
+$("ppImport").onclick = () => importPick("pages");
+scroller.addEventListener("scroll", () => {
+  if (!panelOpen || !paged()) return;
+  const here = curPageIndex();
+  $("ppList").querySelectorAll(".pp-item").forEach((el, k) => el.classList.toggle("on", k === here));
+}, {passive:true});
+
+/* ---------- PDF and photo import: each PDF page or photo becomes a page you can write on ---------- */
+let pdfjsP = null;
+function loadPdfJs(){
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  const srcs = ["vendor/pdf.min.js", "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"];
+  const tryLoad = i => new Promise((res, rej) => {
+    if (i >= srcs.length) return rej(new Error("load"));
+    const sc = document.createElement("script"); sc.src = srcs[i];
+    sc.onload = () => {
+      if (!window.pdfjsLib) return tryLoad(i + 1).then(res, rej);
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = srcs[i].replace("pdf.min.js", "pdf.worker.min.js");
+      res(window.pdfjsLib);
+    };
+    sc.onerror = () => { sc.remove(); tryLoad(i + 1).then(res, rej); };
+    document.head.append(sc);
+  });
+  if (!pdfjsP) pdfjsP = tryLoad(0).catch(e => { pdfjsP = null; throw e; });
+  return pdfjsP;
+}
+const importFile = $("importFile");
+let importMode = "new";
+function importPick(mode){ importMode = mode; importFile.click(); }
+importFile.onchange = e => { const fs = [...(e.target.files || [])]; e.target.value = ""; if (fs.length) importFiles(fs, importMode); };
+const isPdf = f => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+// turn files into page pictures: [{canvas, w, h}] where w×h is the page's shape
+async function filesToPages(files){
+  const out = [];
+  for (const f of files){
+    if (isPdf(f)){
+      let lib; try{ lib = await loadPdfJs(); }catch(e){ toast("PDF 기능을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."); continue; }
+      let doc; try{ doc = await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise; }
+      catch(e){ toast(e && e.name === "PasswordException" ? "암호가 걸린 PDF는 열 수 없어요." : "‘" + f.name + "’을 열 수 없어요."); continue; }
+      const n = Math.min(doc.numPages, 300);
+      if (doc.numPages > 300) toast("PDF가 길어서 앞의 300쪽만 넣어요.");
+      for (let p = 1; p <= n; p++){
+        setStatus("PDF 읽는 중… " + p + " / " + n);
+        const page = await doc.getPage(p), v1 = page.getViewport({scale:1});
+        const k = Math.min(2.5, 1600 / Math.max(v1.width, v1.height)), vp = page.getViewport({scale:k});
+        const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height);
+        await page.render({canvasContext:cx, viewport:vp}).promise;
+        out.push({canvas:c, w:v1.width, h:v1.height});
+        page.cleanup && page.cleanup();
+      }
+      doc.destroy && doc.destroy();
+    } else if (f.type.startsWith("image/")){
+      let img; try{ img = await loadImage(URL.createObjectURL(f)); }catch(e){ toast("‘" + f.name + "’은 사진으로 열 수 없어요."); continue; }
+      const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth*k); c.height = Math.round(img.naturalHeight*k);
+      const cx = c.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(img, 0, 0, c.width, c.height);
+      out.push({canvas:c, w:img.naturalWidth, h:img.naturalHeight});
+    } else toast("‘" + f.name + "’은 PDF나 사진이 아니에요.");
+  }
+  return out;
+}
+// keep each page picture: in the image store when there is one, otherwise inside the note
+async function storePageImage(c){
+  if (store && store.kind === "db" && assets){
+    const blob = await toBlobP(c, "image/jpeg", 0.85);
+    let r; try{ r = await assets.upload(blob, {type:blob.type}); }
+    catch(e){ if (e && e.code === "store_unavailable"){ await new Promise(z => setTimeout(z, 800)); r = await assets.upload(blob, {type:blob.type}); } else throw e; }
+    return {asset:r.id};
+  }
+  return {src:c.toDataURL("image/jpeg", 0.82)};
+}
+async function importFiles(files, mode){
+  if (store && store.kind === "db" && !assets){ toast("이 저장 방식에서는 PDF·사진 쪽을 넣을 수 없어요. 사진은 ‘사진 넣기’로 넣어 주세요."); return; }
+  setStatus("불러오는 중…");
+  const pics = await filesToPages(files);
+  if (!pics.length){ setStatus(""); return; }
+  const bgs = [];
+  try{
+    for (let i = 0; i < pics.length; i++){ setStatus("쪽 저장 중… " + (i + 1) + " / " + pics.length); bgs.push(await storePageImage(pics[i].canvas)); }
+  }catch(e){ setStatus(""); toast("쪽을 저장하지 못했어요. 저장 공간을 확인해 주세요."); return; }
+  setStatus("");
+  if (mode === "pages" && cur && paged()){
+    const at = curPageIndex() + 1;
+    withSnap(() => {
+      const step = pageStep();
+      relocate(y => pageIndexAt(y) >= at ? step*bgs.length : 0);
+      cur.pages.splice(at, 0, ...bgs.map(bg => newPage({bg})));
+    });
+    scrollToPage(at);
+    toast(bgs.length + "쪽을 넣었어요.");
+    return;
+  }
+  // a new note shaped like the first page (points → mm; photos keep their shape at A4 width)
+  const first = pics[0], pdfShape = isPdf(files[0]);
+  const mm = pdfShape ? [first.w * 25.4/72, first.h * 25.4/72] : [210, 210 * first.h / first.w];
+  const sc = Math.min(1, 420 / Math.max(mm[0], mm[1]));   // very large pages are scaled to A3-ish size
+  await createNote();
+  cur.size = "custom"; cur.customMM = [Math.round(mm[0]*sc*10)/10, Math.round(mm[1]*sc*10)/10]; cur.orient = "portrait"; cur.paper = "plain";
+  cur.pages = bgs.map(bg => newPage({bg}));
+  cur.title = files[0].name.replace(/\.[^.]+$/, "").slice(0, 120);
+  fillEditor(); markDirty();
+  toast(bgs.length + "쪽짜리 노트를 만들었어요. 펜으로 바로 써 보세요.");
+}
+
 /* ---------- export (capture / share) ---------- */
 async function renderNote(mode){
   // mode: "full" or "view"
   await flushSave();
   const def = paperDef(true);
-  let y0 = 0, y1 = Math.max(contentBottom() + 64, 600);
+  let y0 = 0, y1 = paged() ? pageH : Math.max(contentBottom() + 64, 600);
   if (mode === "view"){ y0 = Math.max(0, (scroller.scrollTop - TOPGAP)/S); y1 = y0 + (stage.clientHeight)/S; }
   const h = Math.ceil(y1 - y0);
   let k = 2; while (W*k * h*k > 16000000 && k > 0.5) k -= 0.25;
   const c = document.createElement("canvas"); c.width = Math.round(W*k); c.height = Math.round(h*k);
   const ctx = c.getContext("2d"); ctx.scale(k,k); ctx.translate(0,-y0);
-  ctx.fillStyle = def.bg; ctx.fillRect(0, y0, W, h);
+  ctx.fillStyle = paged() ? "#e9ecef" : def.bg; ctx.fillRect(0, y0, W, h);
   await renderRegion(ctx, def, y0, y1);
   return c;
 }
-async function renderRegion(ctx, def, y0, y1){
-  drawPattern(ctx, cur.paper, def, y0, y1, Math.max(pageH, y1), 1);
+async function renderRegion(ctx, def, y0, y1, opt){
+  if (paged()){
+    for (const i of ((opt && opt.pagesOnly) || pagesInRange(y0, y1))){
+      const pg = cur.pages[i]; let img = null;
+      if (pg && pg.bg){ try{ img = await cachedImage(bgSrc(pg.bg)); }catch(e){} }
+      drawPageSheet(ctx, def, i, y0, y1, 1, img);
+    }
+  } else drawPattern(ctx, cur.paper, def, y0, y1, Math.max(pageH, y1), 1);
   // images
   for (const im of cur.images){
     if (im.y > y1 || im.y + im.h < y0) continue;
@@ -2386,7 +2776,7 @@ async function exportPdf(){
   try{
     const {jsPDF} = await loadJsPDF();
     const d = pageDims(), mm = d.mm || [210, 297], PH = d.h || Math.round(297*UNIT);
-    const regs = d.h ? regions : pageRegions(PH, contentBottom() + 16);
+    const regs = d.h ? [...Array(pageCount()).keys()].map(i => ({start:pageTop(i), end:pageTop(i) + PH, page:true})) : pageRegions(PH, contentBottom() + 16);
     const def = paperDef(true);
     const pdf = new jsPDF({orientation: mm[0] > mm[1] ? "landscape" : "portrait", unit:"mm", format: mm, compress:true});
     const k = Math.min(2.2, Math.sqrt(9000000 / (W*PH)));
@@ -2394,10 +2784,10 @@ async function exportPdf(){
       const rg = regs[i], c = document.createElement("canvas"); c.width = Math.round(W*k); c.height = Math.round(PH*k);
       const ctx = c.getContext("2d"); ctx.scale(k,k);
       ctx.fillStyle = def.bg; ctx.fillRect(0, 0, W, PH);
-      const off = i ? PAGE_M : 0;
+      const off = rg.page ? 0 : (i ? PAGE_M : 0);
       ctx.save(); ctx.translate(0, off - rg.start); ctx.beginPath(); ctx.rect(0, rg.start, W, rg.end - rg.start); ctx.clip();
       await renderRegion(ctx, def, rg.start, rg.end); ctx.restore();
-      if (regs.length > 1 && prefs.show.pageNo){ ctx.fillStyle = def.fg; ctx.globalAlpha = .45; ctx.font = `400 11px ${getComputedStyle($("date")).fontFamily}`; ctx.textAlign = "center"; ctx.fillText((i+1)+" / "+regs.length, W/2, PH - 18); ctx.globalAlpha = 1; }
+      if (!rg.page && regs.length > 1 && prefs.show.pageNo){ ctx.fillStyle = def.fg; ctx.globalAlpha = .45; ctx.font = `400 11px ${getComputedStyle($("date")).fontFamily}`; ctx.textAlign = "center"; ctx.fillText((i+1)+" / "+regs.length, W/2, PH - 18); ctx.globalAlpha = 1; }
       if (i) pdf.addPage(mm, mm[0] > mm[1] ? "landscape" : "portrait");
       pdf.addImage(c.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, mm[0], mm[1]);
     }
@@ -2556,13 +2946,13 @@ $("paperBtn").onclick = e => menu(e.currentTarget, m => {
     for (const [k, t, dim] of SIZES){
       const b = document.createElement("button"); b.className = (cur.size||"free") === k ? "on" : ""; b.setAttribute("aria-pressed", (cur.size||"free") === k);
       const bb = document.createElement("b"); bb.textContent = t; const sm = document.createElement("small"); sm.textContent = dim; b.append(bb, sm);
-      b.onclick = () => { cur.size = k; if (k !== "free") prefs.lastSize = k; savePrefs(); applyPaper(); markDirty(); paintSize(); };
+      b.onclick = () => { if ((cur.size||"free") === k) return; if (!changeSize(k)) return; if (k !== "free") prefs.lastSize = k; savePrefs(); paintSize(); };
       sg.append(b);
     }
     [["portrait","세로"],["landscape","가로"]].forEach(([k, t]) => {
       const b = document.createElement("button"); b.textContent = t; b.className = (cur.orient||"portrait") === k ? "on" : "";
       b.disabled = (cur.size||"free") === "free";
-      b.onclick = () => { cur.orient = k; applyPaper(); markDirty(); paintSize(); };
+      b.onclick = () => { if ((cur.orient||"portrait") === k) return; changeSize(cur.size, k); paintSize(); };
       oseg.append(b);
     });
   };
@@ -2577,7 +2967,7 @@ $("paperBtn").onclick = e => menu(e.currentTarget, m => {
       const b = document.createElement("button"); b.className = cur.paper === k ? "on" : ""; b.setAttribute("aria-pressed", cur.paper === k);
       const cv = document.createElement("canvas"); paperThumb(cv, k, cur.paperColor);
       const sp = document.createElement("span"); sp.textContent = t; b.append(cv, sp);
-      b.onclick = () => { cur.paper = k; applyPaper(); markDirty(); paint(); };
+      b.onclick = () => { cur.paper = k; for (const p of (cur.pages || [])) if (!p.bg) p.paper = null; applyPaper(); markDirty(); pagesChanged(); paint(); };
       grid.append(b);
     }
     for (const [k, t] of PAPER_COLORS){
@@ -2663,9 +3053,9 @@ async function importBackup(file){
 $("backupFile").onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) importBackup(f); };
 async function duplicateNote(){
   await flushSave();
-  const src = {folder:cur.folder || null, title:cur.title, text:cur.text, paper:cur.paper, paperColor:cur.paperColor, size:cur.size, orient:cur.orient, images:clone(cur.images), texts:clone(cur.texts || []).map(t => Object.assign(t, {id:newId()})), strokes:strokes.map(s => decodeStroke(encodeStroke(s)))};
+  const src = {pages:clone(cur.pages || []).map(p => Object.assign(p, {id:newId()})), customMM:cur.customMM || null, folder:cur.folder || null, title:cur.title, text:cur.text, paper:cur.paper, paperColor:cur.paperColor, size:cur.size, orient:cur.orient, images:clone(cur.images), texts:clone(cur.texts || []).map(t => Object.assign(t, {id:newId()})), strokes:strokes.map(s => decodeStroke(encodeStroke(s)))};
   const t = Date.now();
-  cur = {id:newId(), title:(src.title || "제목 없는 노트")+" 사본", text:src.text, paper:src.paper, paperColor:src.paperColor, size:src.size, orient:src.orient, images:src.images, texts:src.texts, folder:src.folder, createdAt:t, updatedAt:t};
+  cur = {id:newId(), title:(src.title || "제목 없는 노트")+" 사본", text:src.text, paper:src.paper, paperColor:src.paperColor, size:src.size, orient:src.orient, images:src.images, texts:src.texts, pages:src.pages, customMM:src.customMM, folder:src.folder, createdAt:t, updatedAt:t};
   strokes = src.strokes; undo=[]; redo=[];
   notes.unshift({id:cur.id, title:cur.title, text:cur.text, updatedAt:t, folder:src.folder}); prefs.last = cur.id; savePrefs();
   fillEditor(); markDirty(); toast("사본을 만들었어요.");
