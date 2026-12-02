@@ -176,6 +176,10 @@ button{font:inherit;color:inherit}
 .img{position:absolute;pointer-events:none;user-select:none;-webkit-user-select:none}
 .img img,.img canvas.live{width:100%;height:100%;display:block;border-radius:2px;-webkit-user-drag:none}
 .mode-select .img{pointer-events:auto;cursor:move;touch-action:none}
+.mode-select .img.locked{pointer-events:none}
+.img .img-lock{position:absolute;top:4px;left:4px;z-index:2;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--paper);color:var(--fg);transform:scale(var(--inv,1));transform-origin:0 0;pointer-events:none}
+.mode-select .img .img-lock{pointer-events:auto;cursor:pointer}
+.imgbar .lock-toggle{display:grid;place-items:center;padding:0 8px}
 .mode-select .img.sel{outline:2px solid var(--accent);outline-offset:2px}
 .img .handle,.img .del{display:none;position:absolute;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--paper);border:2px solid var(--paper);align-items:center;justify-content:center;cursor:nwse-resize;touch-action:none}
 .img .handle{width:calc(18px * var(--inv,1));height:calc(18px * var(--inv,1));background:#fff;border:calc(2.5px * var(--inv,1)) solid var(--accent);padding:0}
@@ -354,6 +358,11 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 .card.dragging{opacity:.45}
 .card.newfolder .thumb{aspect-ratio:3/4}
 .home-top h1{display:flex;align-items:center;gap:2px;min-width:min(100%,180px)}
+.home-logo{position:relative;display:block;flex:none;width:124px;aspect-ratio:3.35;overflow:hidden;mix-blend-mode:multiply}
+.home-logo img{position:absolute;left:-19.5%;top:-26%;width:138%;max-width:none;height:auto;display:block}
+.crumb .home-logo{width:100px}
+:root[data-theme="dark"] .home-logo{filter:invert(1);mix-blend-mode:screen}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .home-logo{filter:invert(1);mix-blend-mode:screen}}
 .crumb{border:0;background:transparent;font:inherit;color:var(--muted);cursor:pointer;padding:2px 8px;margin-left:-8px;border-radius:9px;white-space:nowrap}
 .crumb:hover,.crumb.drop{background:var(--rail);color:var(--fg)}
 .crumb.drop{outline:2px dashed var(--accent)}
@@ -380,7 +389,7 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
 <div class="app" id="app">
   <section class="home" id="home" aria-label="노트">
     <header class="home-top">
-      <h1 id="homeTitle">필기 노트</h1>
+      <h1 id="homeTitle"><span class="home-logo"><img src="icons/doodle-logo.png" alt="Doodle" draggable="false"></span></h1>
       <input id="q" type="search" placeholder="검색" autocomplete="off" aria-label="노트 검색">
       <div class="tabs" role="tablist">
         <button id="tabNotes" class="on" role="tab" aria-selected="true">노트</button>
@@ -570,7 +579,7 @@ const fmtW = w => (w < 10 ? w.toFixed(1) : String(Math.round(w)));
 
 /* ---------- paper ---------- */
 const PATTERNS = [["plain","무지"],["ruled","줄"],["narrow","좁은 줄"],["margin","여백선"],["cornell","코넬"],["grid","모눈"],["fine","촘촘 모눈"],["dots","점"],["staff","오선지"],["iso","아이소"],
-  ["fourcut","4컷 만화"],["sixcut","6컷 만화"],["comic","만화 칸"],["story","스토리보드"],["conti","영상 콘티"]];
+  ["fourcut","4컷 만화"],["sixcut","6컷 만화"],["comic","만화 칸"],["story","스토리보드"],["conti","영상 콘티"],["contiPortrait","영상 콘티 · 세로 9:16"]];
 const PAPER_COLORS = [
   ["default","기본",null],
   ["white","흰색",{bg:"#ffffff",line:"#d9dee6",strong:"#b6c0cd",fg:"#1f2329",ink:"#1d2026"}],
@@ -617,7 +626,7 @@ function applyPaper(){
 }
 // Draw the paper's pattern in page units. t = line thickness.
 /* story layouts: panels laid out page by page, so each printed page (and PDF page) gets a whole set */
-const LAYOUTS = {fourcut:1, sixcut:1, comic:1, story:1, conti:1};
+const LAYOUTS = {fourcut:1, sixcut:1, comic:1, story:1, conti:1, contiPortrait:1};
 let blockCache = {H:0, regs:null};
 function layoutBlocks(H){
   if (blockCache.H !== H) blockCache = {H, regs:pageRegions(Math.round(297*UNIT), H)};   // endless notes use A4-sized pages, like their PDF
@@ -659,8 +668,35 @@ function drawLayouts(ctx, pat, c, y0, y1, H, t, pinfo){
         tag("#" + n, x, y); box(x, y + 18, cw, fh);
         lines(x, y + 18 + fh + 2, cw, Math.max(1, Math.floor((chh - fh - 26) / 24)), 24);
       }
+    } else if (pat === "contiPortrait"){
+      const cols = 3, rows = 2, ratio = 9/16;
+      const availableH = (h - g*(rows-1))/rows;
+      const compact = availableH < 140;
+      const inset = compact ? 5 : 9, header = compact ? 19 : 30, memo = compact ? 20 : 54;
+      const cw = Math.min((w - g*(cols-1))/cols, (availableH - header - memo)*ratio + 2*inset);
+      const fw = cw - 2*inset, fh = fw / ratio, cardH = header + fh + memo;
+      const left = x0 + (w - cols*cw - g*(cols-1))/2;
+      for (let k=0;k<cols*rows;k++){
+        const x = left + (k%cols)*(cw + g);
+        const y = top + Math.floor(k/cols)*(cardH + g);
+        const label = y + header + fh + (compact ? 3 : 8);
+        box(x, y, cw, cardH);
+        const cut = bi*cols*rows + k + 1;
+        if (compact){
+          tag(String(cut), x + inset, y + 3);
+          lines(x + inset, label, fw, 1, 12);
+        } else {
+          tag("컷 " + cut, x + inset, y + 9);
+          tag("시간", x + cw - 45, y + 9);
+          lines(x + cw - 20, y + 12, 11, 1, 9);
+          tag("내용 · 대사", x + inset, label);
+          lines(x + inset, label + 1, fw, 2, 14);
+        }
+        box(x + inset, y + header, fw, fh);
+      }
     } else if (pat === "conti"){
-      const head = 30, rows = 5, rh = (h - head) / rows, cN = 46, cT = 64, fw = Math.min((rh - 16)*16/9, w*0.42), cA = fw + 16, cD = w - cN - cA - cT;
+      const head = 30, rows = 5, rh = (h - head) / rows, cN = 46, cT = 64;
+      const fw = Math.min((rh - 16)*16/9, w*0.42), cA = fw + 16, cD = w - cN - cA - cT;
       const xs = [x0, x0 + cN, x0 + cN + cA, x0 + cN + cA + cD, x1];
       ctx.save(); ctx.fillStyle = mixHex(c.bg, c.strong, 0.18); ctx.fillRect(x0, top, w, head); ctx.restore();
       box(x0, top, w, h);
@@ -1023,7 +1059,7 @@ function moveMenu(anchor, id){
     item(m, "＋ 새 폴더 만들기", "만든 폴더로 바로 옮겨요", () => newFolder(fo => moveNote(id, fo.id)));
   });
 }
-// drag a note card onto a folder (or onto the "필기 노트" crumb to take it out)
+// drag a note card onto a folder (or onto the Doodle crumb to take it out)
 const DRAG_T = "text/x-inkpad-note";
 function dropTarget(el, fid){
   el.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes(DRAG_T)){ e.preventDefault(); el.classList.add("drop"); } });
@@ -1033,11 +1069,12 @@ function dropTarget(el, fid){
 const ICON_IMPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7a2 2 0 00-2 2v13a2 2 0 002 2h10a2 2 0 002-2v-10z"/><path d="M14 3.5v5h5M12 11.5v6M9.5 15l2.5 2.5 2.5-2.5"/></svg>';
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>';
 const ICON_NEWFOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.2h7a2 2 0 012 2V17a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>';
+const homeLogo = $("homeTitle").firstElementChild;
 function renderCrumbs(){
   const h = $("homeTitle"); h.textContent = "";
   const fo = !trashView && folderById(curFolder);
-  if (!fo){ h.textContent = "필기 노트"; return; }
-  const root = document.createElement("button"); root.className = "crumb"; root.textContent = "필기 노트"; root.title = "전체 노트로";
+  if (!fo){ h.append(homeLogo); return; }
+  const root = document.createElement("button"); root.className = "crumb"; root.append(homeLogo); root.title = "전체 노트로"; root.setAttribute("aria-label", root.title);
   root.onclick = () => setFolder(null); dropTarget(root, null);
   const sep = document.createElement("span"); sep.className = "crumb-sep"; sep.textContent = "›";
   const nm = document.createElement("span"); nm.className = "crumb-cur"; nm.textContent = fo.name;
@@ -1953,16 +1990,32 @@ document.querySelectorAll(".tool").forEach(b => b.onclick = () => {
 /* ---------- images ---------- */
 let selImg = null;
 function imgSrc(im){ return im.src || (im.asset ? "/_blob/"+im.asset : ""); }
+function imageLockIcon(locked){
+  const shackle = locked ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 8 0";
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + shackle + '"/><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M12 15v2"/></svg>';
+}
+function toggleImageLock(id){
+  finishWheelResize();
+  const im = cur?.images.find(image => image.id === id);
+  if (!im) return;
+  const locked = !im.locked;
+  if (!locked && prefs.tool !== "select") setTool("select");
+  selImg = locked ? null : id;
+  changeImage(im, image => { image.locked = locked; });
+  const box = [...imgsEl.children].find(node => node.dataset.id === id);
+  box?.querySelector(locked ? ".img-lock" : ".lock-toggle")?.focus({preventScroll:true});
+}
 function renderImages(){
   imgsEl.textContent = "";
   if (!cur) return;
   for (const im of cur.images){
     const box = document.createElement("div"); box.className = "img" + (selImg===im.id?" sel":""); box.dataset.id = im.id;
+    box.classList.toggle("locked", !!im.locked);
     Object.assign(box.style, {left:im.x+"px", top:im.y+"px", width:im.w+"px", height:im.h+"px"});
     const lc = !imgSrc(im) && liveCanvas.get(im.id);
     if (lc) lc.className = "live";
     const img = lc || new Image();
-    if (!lc){ img.alt = "노트에 넣은 사진"; img.draggable = false; img.src = imgSrc(im); }
+    if (!lc){ img.alt = im.under ? "밑그림" : "노트에 넣은 사진"; img.draggable = false; img.src = imgSrc(im); }
     img.onerror = () => { const m=document.createElement("div"); m.className="missing"; m.textContent="사진을 불러오지 못했어요"; img.replaceWith(m); };
     const h = document.createDocumentFragment();
     for (const c of ["nw","ne","sw","se"]){ const k = document.createElement("span"); k.className = "handle h-" + c; k.dataset.c = c; k.setAttribute("aria-label","크기 조절"); h.append(k); }
@@ -1970,9 +2023,20 @@ function renderImages(){
     const d = document.createElement("button"); d.className = "del"; d.setAttribute("aria-label","사진 삭제");
     d.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     d.onclick = ev => { ev.stopPropagation(); const before = clone(cur.images); cur.images = cur.images.filter(x=>x.id!==im.id); selImg=null; pushUndo({type:"images", before, after:clone(cur.images)}); renderImages(); markDirty(); };
-    if (im.op != null && im.op < 1) img.style.opacity = im.op;
+    img.style.opacity = im.op ?? 1;
     if (im.y < 70) box.classList.add("below");
-    box.append(img, h, d, imageBar(im)); imgsEl.append(box);
+    if (im.locked){
+      const lock = document.createElement("button");
+      lock.type = "button"; lock.className = "img-lock";
+      lock.title = "잠금 해제"; lock.setAttribute("aria-label", lock.title);
+      lock.innerHTML = imageLockIcon(true);
+      lock.addEventListener("pointerdown", ev => ev.stopPropagation());
+      lock.onclick = ev => { ev.stopPropagation(); toggleImageLock(im.id); };
+      box.append(img, lock);
+    } else {
+      box.append(img, h, d, imageBar(im));
+    }
+    imgsEl.append(box);
     box.addEventListener("pointerdown", ev => { const hd = ev.target.closest(".handle"); startImgDrag(ev, im, hd ? "resize-" + hd.dataset.c : "move"); });
     box.addEventListener("wheel", ev => wheelResize(ev, im, box), {passive:false});
   }
@@ -1991,6 +2055,9 @@ function imageBar(im){
   const bar = document.createElement("div"); bar.className = "imgbar";
   const B = (label, title, fn, cls) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.setAttribute("aria-label", title); if (cls) b.className = cls; b.onclick = ev => { ev.stopPropagation(); fn(); }; bar.append(b); return b; };
   const sep = () => { const x = document.createElement("span"); x.className = "sep"; bar.append(x); };
+  const lock = B("", "잠그기", () => toggleImageLock(im.id), "lock-toggle");
+  lock.innerHTML = imageLockIcon(false);
+  sep();
   B("−", "작게", () => changeImage(im, m => scaleImage(m, 1/1.15)));
   B("+", "크게", () => changeImage(im, m => scaleImage(m, 1.15)));
   B("폭 맞춤", "종이 폭에 맞추기", () => changeImage(im, m => { const r = m.h / m.w; m.w = W; m.h = Math.round(W * r); m.x = 0; }));
@@ -2002,11 +2069,21 @@ function imageBar(im){
   return bar;
 }
 function selectImage(id){ selImg = id; imgsEl.querySelectorAll(".img").forEach(b => b.classList.toggle("sel", b.dataset.id === id)); }
-let wheelBefore = null, wheelT = null;
+let wheelEdit = null, wheelT = null;
+function finishWheelResize(){
+  clearTimeout(wheelT);
+  if (!wheelEdit) return;
+  const {note, before, box} = wheelEdit;
+  wheelEdit = null;
+  box.classList.remove("resizing");
+  if (cur === note && JSON.stringify(before) !== JSON.stringify(cur.images)){
+    pushUndo({type:"images", before, after:clone(cur.images)}); updateHeight(); markDirty(); renderImages();
+  }
+}
 function wheelResize(ev, im, box){
-  if (prefs.tool !== "select" || selImg !== im.id || ev.ctrlKey) return;
+  if (prefs.tool !== "select" || im.locked || selImg !== im.id || ev.ctrlKey) return;
   ev.preventDefault(); ev.stopPropagation();
-  if (!wheelBefore) wheelBefore = clone(cur.images);
+  if (wheelEdit?.note !== cur) wheelEdit = {note:cur, before:clone(cur.images), box};
   const d = Math.max(-120, Math.min(120, ev.deltaY || ev.deltaX));
   const [px, py] = toPage(ev), f = Math.exp(-d / 1000), ratio = im.h / im.w;
   const w = Math.max(30, Math.min(W*3, im.w * f)), k = w / im.w;
@@ -2015,15 +2092,11 @@ function wheelResize(ev, im, box){
   Object.assign(box.style, {left:im.x+"px", top:im.y+"px", width:im.w+"px", height:im.h+"px"});
   box.classList.add("resizing"); const tip = box.querySelector(".size-tip"); if (tip) tip.textContent = im.w + " × " + im.h;
   clearTimeout(wheelT);
-  wheelT = setTimeout(() => {
-    box.classList.remove("resizing");
-    if (wheelBefore && JSON.stringify(wheelBefore) !== JSON.stringify(cur.images)){ pushUndo({type:"images", before:wheelBefore, after:clone(cur.images)}); updateHeight(); markDirty(); renderImages(); }
-    wheelBefore = null;
-  }, 350);
+  wheelT = setTimeout(finishWheelResize, 350);
 }
 function startImgDrag(ev, im, kind){
-  if (prefs.tool !== "select") return;
-  if (ev.target.closest(".del")) return;
+  if (prefs.tool !== "select" || im.locked || ev.button !== 0) return;
+  if (ev.target.closest("button") || wheelEdit) return;
   ev.preventDefault(); ev.stopPropagation();
   selectImage(im.id);
   const box = ev.currentTarget, start = toPage(ev), o = {x:im.x,y:im.y,w:im.w,h:im.h}, before = clone(cur.images);
@@ -2087,14 +2160,15 @@ async function addImage(file, opt){
   im.x = PAD_L; im.y = Math.max(BODY_TOP, Math.round(((scroller.scrollTop - TOPGAP)/S + 60) / LINE) * LINE);
   if (opt.w){ im.w = Math.round(opt.w); im.h = Math.round(opt.w * ch / cw); }
   if (opt.x != null) im.x = Math.round(opt.x); if (opt.y != null) im.y = Math.round(opt.y);
-  if (opt.op) im.op = opt.op;
+  if (opt.op != null) im.op = opt.op;
+  if (opt.under) im.under = true;
   // show it right away from the canvas
   liveCanvas.set(im.id, c);
   const before = clone(cur.images); cur.images.push(im);
   pushUndo({type:"images", before, after:clone(cur.images)});
   renderImages(); updateHeight();
   setTool("select"); selectImage(im.id);
-  toast(opt.under ? "밑그림을 놓았어요. 모서리를 끌거나 마우스 휠로 크기를 바꿔요." : "사진을 넣었어요. 끌어서 옮기고, 모서리나 마우스 휠로 크기를 바꿔요.");
+  toast(opt.under ? "밑그림을 놓았어요. 선택 도구로 다시 수정하거나 자물쇠 버튼으로 고정할 수 있어요." : "사진을 넣었어요. 끌어서 옮기고, 모서리나 마우스 휠로 크기를 바꿔요.");
   // then encode and store it without blocking the page
   const job = (async () => {
     setStatus("사진 저장 중…");
@@ -2827,7 +2901,7 @@ function finishLasso(){
     for (let i = 0; i < s.pts.length; i += step){ k++; if (inPoly(s.pts[i][0], s.pts[i][1], poly)) n++; }
     return n / k >= 0.5;
   });
-  const imgsIn = cur.images.filter(im => !im.pending && inPoly(im.x + im.w/2, im.y + im.h/2, poly)).map(im => im.id);
+  const imgsIn = cur.images.filter(im => !im.pending && !im.locked && inPoly(im.x + im.w/2, im.y + im.h/2, poly)).map(im => im.id);
   const textsIn = cur.texts.filter(t => { if (!t.text.trim()) return false; const r = textRect(t); return inPoly((r[0] + r[2])/2, (r[1] + r[3])/2, poly); }).map(t => t.id);
   sel = {strokes:strokesIn, images:imgsIn, texts:textsIn};
   if (!selCount()){ sel = null; toast("고른 것이 없어요. 필기나 사진을 둘러 주세요."); }
@@ -3435,7 +3509,7 @@ $("moreBtn").onclick = e => menu(e.currentTarget, m => {
   if ($("main").clientWidth <= 600){   // on phones these buttons live here
     label(m, "넣기 · 내보내기");
     item(m, "사진 넣기", "", () => $("file").click());
-    item(m, "드로잉 참고 자료", "동작·표정·형태·가이드", () => $("refBtn").onclick({currentTarget:mb}));
+    item(m, "드로잉 참고 자료", "동작·얼굴·형태·가이드", () => $("refBtn").onclick({currentTarget:mb}));
     item(m, "캡처", "", () => $("capBtn").onclick({currentTarget:mb}));
     item(m, "공유 · PDF", "", () => $("shareBtn").onclick({currentTarget:mb}));
   }
@@ -3653,7 +3727,7 @@ function toast(t, actLabel, act){
 /* ---------- drawing references ---------- */
 // Everything here is drawn from code: a jointed mannequin for poses, a small 3D projector for forms,
 // and line guides. Shapes are built as primitives, then fitted into any canvas.
-const RC = {ink:"#334150", soft:"#8b98a6", fill:"#f3f6f8", far:"#d9e1e8", accent:"#2a9fe6", shadow:"#c3ccd5"};
+const RC = {axis:"#c97072", ink:"#334150", soft:"#8b98a6", fill:"#f3f6f8", far:"#d9e1e8", accent:"#2a9fe6", shadow:"#c3ccd5"};
 const DEG = Math.PI/180;
 const v2 = {add:(a,b)=>[a[0]+b[0],a[1]+b[1]], mul:(a,k)=>[a[0]*k,a[1]*k], dir:a=>[Math.sin(a*DEG), Math.cos(a*DEG)]};
 
@@ -3661,15 +3735,15 @@ const v2 = {add:(a,b)=>[a[0]+b[0],a[1]+b[1]], mul:(a,k)=>[a[0]*k,a[1]*k], dir:a=
    side views face right; "n" is the near limb, "f" the far one. */
 const POSES = [
   {id:"stand", name:"서기", view:"front", torso:0, neck:0, na:[-8,-4], fa:[8,4], nl:[-4,-1], fl:[4,1]},
-  {id:"contra", name:"짝다리", view:"front", torso:-5, neck:9, na:[-6,-14], fa:[34,-62], nl:[5,-3], fl:[14,2]},
-  {id:"hips", name:"허리에 손", view:"front", torso:0, neck:0, na:[-42,58], fa:[42,-58], nl:[-9,-3], fl:[9,3]},
-  {id:"reach", name:"손 뻗기", view:"front", torso:-4, neck:-12, na:[-170,-176], fa:[12,6], nl:[-5,-2], fl:[6,2]},
+  {id:"contra", name:"짝다리", view:"front", torso:-7, neck:12, hipTilt:9, twist:-12, na:[-12,-5], fa:[39,-73], nl:[-8,1], fl:[-14,20]},
+  {id:"hips", name:"허리에 손", view:"front", torso:3, neck:-6, hipTilt:-5, twist:9, na:[-43,65], fa:[39,-65], nl:[-9,-3], fl:[12,1]},
+  {id:"reach", name:"손 뻗기", view:"front", torso:-10, neck:-13, hipTilt:6, twist:14, na:[-128,-154], fa:[14,6], nl:[-14,-2], fl:[11,5]},
   {id:"jump", name:"점프", view:"front", torso:0, neck:-6, na:[-148,-166], fa:[148,166], nl:[-32,14], fl:[32,-14], air:1.1},
   {id:"walk", name:"걷기", view:"side", torso:4, neck:-4, na:[-24,-8], fa:[26,48], nl:[22,4], fl:[-18,-40], nfoot:92, ffoot:62},
   {id:"run", name:"달리기", view:"side", torso:16, neck:-12, na:[48,145], fa:[-52,28], nl:[72,-4], fl:[-28,-112], nfoot:100, ffoot:12},
   {id:"throw", name:"던지기", view:"side", torso:-12, neck:8, na:[-128,-168], fa:[82,72], nl:[-28,-12], fl:[30,8], nfoot:70, ffoot:95},
   {id:"kick", name:"차기", view:"side", torso:-16, neck:10, na:[-62,-84], fa:[70,92], nl:[96,88], fl:[2,0], nfoot:170, ffoot:90},
-  {id:"sit", name:"의자에 앉기", view:"side", torso:-4, neck:2, na:[14,82], fa:[10,76], nl:[90,0], fl:[86,4], nfoot:92, ffoot:92, prop:"chair"},
+  {id:"sit", name:"의자에 앉기", view:"side", torso:17, neck:-13, na:[19,73], fa:[24,70], nl:[87,-12], fl:[80,-4], nfoot:92, ffoot:92, prop:"chair"},
   {id:"squat", name:"쪼그려 앉기", view:"side", torso:32, neck:-26, na:[58,100], fa:[52,94], nl:[124,-14], fl:[118,-18], nfoot:92, ffoot:92},
   {id:"kneel", name:"무릎 꿇기", view:"side", torso:0, neck:0, na:[12,34], fa:[-8,10], nl:[90,0], fl:[6,-90], nfoot:92, ffoot:-92},
   {id:"think", name:"생각하기", view:"side", torso:3, neck:6, na:[14,166], fa:[24,96], nl:[4,0], fl:[-6,-3], nfoot:92, ffoot:86},
@@ -3694,24 +3768,28 @@ function poseJoints3(P){
   const E = v => side ? [0, v[1], v[0]] : [v[0], v[1], 0];
   const tAng = 180 - (P.torso||0), t = v2.dir(tAng), perp = [-t[1], t[0]], t3 = E(t);
   const lat = (sign, w) => side ? [sign*w, 0, 0] : E(v2.mul(perp, sign*w));
-  const pelvis = [0,0,0], neck = m3(t3, 2.55);
-  const hAng = tAng - (P.neck||0), hu3 = E(v2.dir(hAng)), head = a3(neck, m3(hu3, 0.78));
+  const pelvis = [0,0,0], neck = m3(t3, 2.25);
+  const hAng = tAng - (P.neck||0), hu3 = E(v2.dir(hAng)), head = a3(neck, m3(hu3, 0.72));
   const shBase = a3(neck, m3(t3, -0.22));
+  const hipAngle = (P.hipTilt || 0) * DEG;
+  const hipAcross = [Math.cos(hipAngle), Math.sin(hipAngle), 0];
+  const twist = (P.twist || 0) * DEG;
+  const shoulderAcross = n3(a3(lat(1, Math.cos(twist)), [0,0,Math.sin(twist)]));
   const limbs = {};
   const seg = (from, ang, len) => a3(from, E(v2.mul(v2.dir(ang), len)));
   const arm = (key, sign, ang) => {
-    const sh = a3(shBase, lat(sign, side ? 0.9 : 0.98)), el = seg(sh, ang[0], 1.45), wr = seg(el, ang[1], 1.25), tip = seg(wr, ang[1], 0.62);
+    const sh = a3(shBase, m3(shoulderAcross, sign * .86)), el = seg(sh, ang[0], 1.36), wr = seg(el, ang[1], 1.18), tip = seg(wr, ang[1], 0.59);
     limbs[key] = {sh, el, wr, tip};
   };
   const leg = (key, sign, ang, footAng) => {
-    const hip = lat(sign, side ? 0.6 : 0.66), kn = seg(hip, ang[0], 2.0), an = seg(kn, ang[1], 1.9);
-    const toe = side ? seg(an, footAng != null ? footAng : 92, 0.85) : a3(an, [sign*0.18, 0.2, 0.7]);
+    const hip = m3(hipAcross, sign * .54), kn = seg(hip, ang[0], 2.0), an = seg(kn, ang[1], 1.9);
+    const toe = side ? seg(an, footAng != null ? footAng : 92, 0.85) : a3(an, [sign*0.14, 0.15, 0.66]);
     limbs[key] = {hip, kn, an, toe};
   };
   // "n" is the near side in side view and the figure's right (screen left) in front view
   arm("na", -1, P.na); arm("fa", 1, P.fa);
   leg("nl", -1, P.nl, P.nfoot); leg("fl", 1, P.fl, P.ffoot);
-  return {side, t3, hu3, pelvis, neck, head, limbs};
+  return {side, t3, hu3, pelvis, neck, head, hipAcross, shoulderAcross, shBase, limbs};
 }
 function natView(P, v){ v = v || VIEW0; return {yaw:(P.view === "side" ? 90 : 0) + (v.yaw||0), pitch:v.pitch||0}; }
 // joints projected to the screen; with no view they sit in the pose's own drawing plane (used for joint editing)
@@ -3722,12 +3800,8 @@ function poseJoints(P, v){
 }
 
 function posePrims(P, v){
-  const J = poseJoints(P, v), L = J.limbs, R = J.R, J3 = J.J3, L3 = J3.limbs;
-  const yaw = J.V.yaw*DEG, sY = Math.abs(Math.sin(yaw)), cY = Math.abs(Math.cos(yaw)), cP = Math.abs(Math.cos(J.V.pitch*DEG));
-  const blend = (front, side) => Math.sqrt((front*cY)**2 + (side*sY)**2);   // width of a round part seen from this angle
-  const angOf = d3 => { const q = R(d3); return Math.atan2(q[0], q[1]) / DEG; };
+  const J = poseJoints(P, v), R = J.R, J3 = J.J3, L3 = J3.limbs;
   const groups = [], G = (d, prims) => groups.push({d, prims});
-  const dOf = pts => pts.reduce((s, p) => s + p[2], 0) / pts.length;
   const fillFor = d => d < -0.45 ? "far" : "fill";
   // ground: a ring on the floor, a flat line when seen level
   let maxY = -1e9, cx = 0, cz = 0, n = 0;
@@ -3756,42 +3830,83 @@ function posePrims(P, v){
     const c = m3(a3(L3.na.tip, L3.fa.tip), 0.5);
     box3(-0.75, 0.75, c[1] - 0.4, ground, c[2] - 0.2, c[2] + 1.2, 0);
   }
-  // limbs
-  const leg = l => { const d = dOf([l.hip, l.kn, l.an]), fill = fillFor(d);
-    G(d + 0.1, [{type:"cap", a:l.hip, b:l.kn, r:.25, fill}, {type:"cap", a:l.kn, b:l.an, r:.19, fill}, {type:"cap", a:l.an, b:l.toe, r:.12, fill}, {type:"dot", c:l.kn, r:.1}]); };
-  const arm = a => { const d = dOf([a.el, a.wr, a.tip]), fill = fillFor(d);
-    G(d + 0.15, [{type:"cap", a:a.sh, b:a.el, r:.17, fill}, {type:"cap", a:a.el, b:a.wr, r:.14, fill}, {type:"cap", a:a.wr, b:a.tip, r:.12, fill}, {type:"dot", c:a.el, r:.08}]); };
-  leg(L.nl); leg(L.fl); arm(L.na); arm(L.fa);
-  // body
-  const t3 = J3.t3, tA = angOf(t3), rotT = -(tA - 180);
-  G(J.pelvis[2] - 0.1, [{type:"ell", c:R(a3(J3.pelvis, m3(t3, 0.12))), rx:blend(.78, .5), ry:.46, rot:rotT, fill:"fill"}]);
-  G((J.pelvis[2] + J.neck[2]) / 2, [
-    {type:"cap", a:R(a3(J3.pelvis, m3(t3, 0.5))), b:R(a3(J3.neck, m3(t3, -0.9))), r:blend(.42, .34), fill:"fill"},
-    {type:"ell", c:R(a3(J3.neck, m3(t3, -0.78))), rx:blend(.82, .62), ry:.78*(0.55 + 0.45*cP), rot:rotT, fill:"fill"}]);
-  // head, with a face cross that wraps around it so you can tell where it looks
-  const H = J3.head, u = n3(J3.hu3);
-  const f = n3(a3([0,0,1], m3(u, -u[2]))), l = x3(u, f), hd = J.head[2];
-  const headPrims = [
-    {type:"cap", a:J.neck, b:R(a3(J3.neck, m3(u, 0.4))), r:.13, fill:"fill"},
-    {type:"ell", c:J.head, rx:.38, ry:.5*(0.75 + 0.25*cP), rot:-(angOf(J3.hu3) - 180), fill:"fill"}];
-  const wrap = gen => {
-    let run = [], vis = null;
-    const flush = () => { if (run.length > 1) headPrims.push(vis ? {type:"poly", pts:run, color:"accent", w:1.3} : {type:"poly", pts:run, color:"soft", w:1, dash:true, alpha:.6}); };
-    for (let i = 0; i <= 24; i++){
-      const p = R(gen(-Math.PI/2 + i/24*Math.PI)), on = p[2] >= hd - 1e-6;
-      if (vis !== null && on !== vis){ run.push(p); flush(); run = [p]; } else run.push(p);
-      vis = on;
+  // Cross-sections give each form its own taper and preserve volume as the view turns.
+  const sub = (a,b) => a3(a,m3(b,-1));
+  const mix = (a,b,t) => a3(a,m3(sub(b,a),t));
+  const ringMesh = (start, end, across, profile, facets, fill = "fill") => {
+    const axis = n3(sub(end,start));
+    const depth = n3(x3(axis, across));
+    const width = x3(depth, axis);
+    const rings = profile.map(([t, w, d]) => Array.from({length:facets}, (_, i) => {
+      const angle = (i + .5) * 2*Math.PI/facets;
+      return a3(mix(start,end,t), a3(m3(width,w*Math.cos(angle)), m3(depth,d*Math.sin(angle))));
+    }));
+    const faces = [rings[0].slice().reverse(), rings.at(-1)];
+    for (let j=1; j<rings.length; j++) for (let i=0; i<facets; i++){
+      const k = (i+1)%facets;
+      faces.push([rings[j-1][i], rings[j-1][k], rings[j][k], rings[j][i]]);
     }
-    flush();
+    const prims = [];
+    for (const face of faces){
+      const normal = n3(x3(sub(face[1],face[0]),sub(face[2],face[0])));
+      const facing = R(normal)[2];
+      if (facing <= 1e-6) continue;
+      const shade = R(normal);
+      const surface = fill === "far" || .75*facing - .35*shade[0] - .18*shade[1] < .25 ? "far" : "fill";
+      prims.push({type:"poly", pts:face.map(R), closed:true, fill:surface, color:facets <= 8 ? "ink" : "soft", w:facets <= 8 ? .95 : .4});
+    }
+    G(R(mix(start,end,.5))[2],prims);
   };
-  wrap(a => a3(H, a3(m3(u, -0.5*Math.sin(a)), m3(f, 0.38*Math.cos(a)))));
-  wrap(a => a3(H, a3(m3(f, 0.38*Math.cos(a)), m3(l, 0.38*Math.sin(a)))));
-  G(hd + 0.05, headPrims);
+  const tube = (a,b,profile) => {
+    const axis = n3(sub(b,a));
+    const across = Math.abs(axis[0]) < .9 ? [1,0,0] : [0,0,1];
+    ringMesh(a,b,across,profile,12,fillFor(R(mix(a,b,.5))[2]));
+  };
+  const joint = (p,r) => {
+    const c = R(p);
+    G(c[2], [{type:"ell", c, rx:r, ry:r, rot:0, fill:fillFor(c[2])}]);
+  };
+  for (const l of [L3.nl,L3.fl]){
+    tube(l.hip,l.kn,[[.02,.32,.29],[.27,.4,.34],[.88,.22,.22],[1,.19,.18]]);
+    tube(l.kn,l.an,[[0,.18,.18],[.26,.25,.24],[.85,.13,.13],[1,.12,.12]]);
+    const foot = a3(l.toe,[0,-.08,0]);
+    ringMesh(l.an,foot,J3.hipAcross,[[0,.13,.13],[.35,.19,.15],[.8,.20,.085],[1,.15,.065]],8);
+    joint(l.kn,.205);
+    joint(l.an,.13);
+  }
+  for (const a of [L3.na,L3.fa]){
+    tube(a.sh,a.el,[[0,.19,.17],[.24,.24,.21],[.88,.15,.14],[1,.14,.13]]);
+    tube(a.el,a.wr,[[0,.14,.13],[.25,.185,.155],[.9,.10,.085],[1,.085,.08]]);
+    const hand = mix(a.wr,a.tip,.85);
+    tube(a.wr,hand,[[0,.085,.065],[.28,.145,.092],[.7,.13,.073],[1,.075,.045]]);
+    joint(a.sh,.23);
+    joint(a.el,.147);
+  }
+
+  const t = J3.t3, H = J3.head, u = J3.hu3;
+  const hips = a3(J3.pelvis,m3(t,-.22));
+  const waist = a3(J3.pelvis,m3(t,.59));
+  ringMesh(hips,waist,J3.hipAcross,[[0,.61,.33],[.26,.81,.48],[.68,.76,.44],[1,.55,.34]],8);
+  tube(mix(hips,waist,.8),a3(waist,m3(t,.27)),[[0,.46,.33],[.45,.49,.35],[1,.5,.36]]);
+  ringMesh(a3(waist,m3(t,.08)),a3(J3.shBase,m3(t,.14)),J3.shoulderAcross,
+    [[0,.55,.34],[.25,.64,.44],[.72,.94,.56],[.93,1,.49],[1,.78,.39]],8);
+  tube(a3(J3.neck,m3(t,-.2)),mix(J3.neck,H,.55),[[0,.19,.17],[.65,.16,.14],[1,.17,.15]]);
+
+  const face = n3(sub([0,0,1],m3(u,u[2])));
+  const headAcross = n3(x3(u,face));
+  ringMesh(a3(H,m3(u,-.5)),a3(H,m3(u,.55)),headAcross,
+    [[0,.29,.28],[.23,.38,.36],[.86,.42,.38],[1,.35,.31]],8);
+  if (R(face)[2] > .12){
+    const guide = (height, depth) => R(a3(H,a3(m3(u,height),m3(face,depth))));
+    G(R(a3(H,m3(face,.38)))[2], [
+      {type:"curve", pts:[guide(.43,.34),guide(.06,.388),guide(-.36,.335)], color:"soft", w:.85, alpha:.7}
+    ]);
+  }
   groups.sort((a, b) => a.d - b.d);
   for (const g of groups) out.push(...g.prims);
   // line of action: head → neck → pelvis → supporting ankle
   const support = L3.nl.an[1] > L3.fl.an[1] ? L3.nl.an : L3.fl.an;
-  out.push({type:"curve", pts:[R(a3(H, m3(u, -0.5))), J.neck, J.pelvis, R(support)], color:"accent", w:2, alpha:.55});
+  out.push({type:"curve", pts:[R(a3(H, m3(u, 0.5))), J.neck, J.pelvis, R(support)], color:"accent", w:1.4, alpha:.35});
   return out;
 }
 
@@ -4043,101 +4158,136 @@ const GUIDES = [
   {id:"p2", name:"2점 투시", rot:"roll", build:v => rollPrims(perspectivePrims(2), v), fill:true},
   {id:"thirds", name:"3분할 구도", build:thirdsPrims, fill:true}
 ];
-/* facial expressions: a front-view head built from a few parameters */
-const qpts = (a, c, b, n) => { const out = []; n = n || 18; for (let i=0;i<=n;i++){ const t = i/n, u = 1-t; out.push([u*u*a[0] + 2*u*t*c[0] + t*t*b[0], u*u*a[1] + 2*u*t*c[1] + t*t*b[1]]); } return out; };
-const FACE_DEF = {brow:{in:0, out:0, curve:-.03}, eye:{open:1, tilt:0, look:[0,0], pupil:1, lid:"open"}, mouth:{w:.19, smile:0, open:0, teeth:false, o:false}};
-function facePrims(F){
-  const out = [], EY = .02, BY = -.22, MY = .64;
-  const side = (v, s) => Array.isArray(v) ? v[s < 0 ? 0 : 1] : v;   // [left, right] or one value for both
-  // head, ears, neck
-  out.push({type:"poly", pts:[[-.34,.86],[-.32,1.5]], color:"ink", fixed:true}, {type:"poly", pts:[[.34,.86],[.32,1.5]], color:"ink", fixed:true});
-  for (const s of [-1,1]) out.push({type:"ell", c:[s*.74, .14], rx:.08, ry:.2, rot:0, fill:"fill", ear:true});
-  out.push({type:"ell", c:[0,0], rx:.74, ry:1, rot:0, fill:"fill", head:true});
-  // construction lines
-  out.push({type:"poly", pts:[[0,-1.02],[0,1.02]], color:"accent", w:1, alpha:.3}, {type:"poly", pts:[[-.74,EY],[.74,EY]], color:"accent", w:1, alpha:.3});
-  // forehead / brow wrinkles
-  if (F.wrinkle === "angry") for (const s of [-1,1]) out.push({type:"poly", pts:qpts([s*.04,-.2],[s*.07,-.14],[s*.05,-.08], 6), color:"soft", w:1.2});
-  if (F.wrinkle === "worry") for (const y of [-.52,-.44]) out.push({type:"poly", pts:qpts([-.2,y],[0,y-.04],[.2,y], 10), color:"soft", w:1.1});
-  if (F.wrinkle === "nose") for (const s of [-1,1]) out.push({type:"poly", pts:qpts([s*.05,.18],[s*.11,.22],[s*.09,.3], 6), color:"soft", w:1.1});
-  // blush and cheeks
-  if (F.blush) for (const s of [-1,1]) out.push({type:"ell", c:[s*.42,.36], rx:.14, ry:.07, rot:0, fill:"#f2a7b8", noStroke:true, alpha:.55});
-  if (F.cheeks) for (const s of [-1,1]) out.push({type:"poly", pts:qpts([s*.17,.44],[s*.29,.5],[s*.29,.62], 10), color:"soft", w:1.1, alpha:.7});
-  // brows
-  for (const s of [-1,1]){
-    const b = Object.assign({}, FACE_DEF.brow, F.brow || {});
-    const inn = [s*.1, BY + side(b.in, s)], outr = [s*.46, BY + .02 + side(b.out, s)];
-    const mid = [s*.28, (inn[1] + outr[1])/2 + side(b.curve, s)];
-    out.push({type:"poly", pts:qpts(inn, mid, outr, 12), color:"ink", w:4.2});
-  }
-  // eyes
-  for (const s of [-1,1]){
-    const e = Object.assign({}, FACE_DEF.eye, F.eye || {});
-    const lid = side(e.lid, s), open = side(e.open, s), tilt = side(e.tilt, s), look = e.look;
-    const cx = s*.3, hw = .13, innerX = cx - s*hw, outerX = cx + s*hw;
-    if (lid === "happy"){ out.push({type:"poly", pts:qpts([cx-hw, EY+.02],[cx, EY-.1],[cx+hw, EY+.02], 14), color:"ink", w:2.6}); continue; }
-    if (lid === "closed"){ out.push({type:"poly", pts:qpts([cx-hw, EY],[cx, EY+.07],[cx+hw, EY], 14), color:"ink", w:2.4}); continue; }
-    if (lid === "tight"){ out.push({type:"poly", pts:[[innerX, EY-.02],[cx, EY+.03],[outerX, EY-.03]], color:"ink", w:2.6}); out.push({type:"poly", pts:[[innerX, EY+.03],[cx, EY+.02],[outerX, EY+.04]], color:"ink", w:1.6}); continue; }
-    const up = .088 * open, lo = .052 * Math.min(1.2, open + .2);
-    const upper = qpts([innerX, EY], [cx, EY - up*2], [outerX, EY], 16).map(([x,y]) => { const t = 1 - Math.abs(x - innerX) / (2*hw); return [x, y + tilt * t * 1.4]; });
-    const lower = qpts([outerX, EY], [cx, EY + lo*2], [innerX, EY], 16);
-    out.push({type:"poly", pts:upper.concat(lower), closed:true, fillRaw:"#ffffff", color:"ink", w:1.5});
-    const top = Math.min(...upper.map(p => p[1])), bot = Math.max(...lower.map(p => p[1]));
-    const r = Math.max(.012, Math.min(.06 * e.pupil, (bot - top) * .48));
-    const ic = [cx + look[0]*.06, Math.max(top + r, Math.min(bot - r, EY + look[1]*.03 + (bot + top - 2*EY)/2))];
-    out.push({type:"ell", c:ic, rx:r, ry:r, rot:0, fill:"#334150", noStroke:true});
-    if (r > .02) out.push({type:"ell", c:[ic[0] - r*.35, ic[1] - r*.35], rx:r*.3, ry:r*.3, rot:0, fill:"#ffffff", noStroke:true});
-    out.push({type:"poly", pts:upper, color:"ink", w:2.4});
-    if (F.tears && s) out.push({type:"poly", pts:qpts([cx+s*.02, EY+.09],[cx+s*.08, EY+.3],[cx+s*.01, EY+.42], 10).concat(qpts([cx+s*.01, EY+.42],[cx-s*.05, EY+.3],[cx+s*.02, EY+.09], 10)), closed:true, fillRaw:"#a8d8f5", color:"soft", w:1});
-  }
-  // nose
-  out.push({type:"poly", pts:qpts([-.1,.4],[0,.47],[.1,.4], 8), color:"ink", w:1.5});
-  // mouth
-  const m = Object.assign({}, FACE_DEF.mouth, F.mouth || {});
-  const sL = Array.isArray(m.smile) ? m.smile[0] : m.smile, sR = Array.isArray(m.smile) ? m.smile[1] : m.smile, sm = (sL + sR)/2;
-  const L = [-m.w + (m.shift||0), MY - sL], R = [m.w + (m.shift||0), MY - sR], cxm = m.shift || 0;
-  if (m.o){
-    out.push({type:"ell", c:[cxm, MY + m.open*.4], rx:m.w*.62, ry:m.open, rot:0, fill:"#6d5a60"});
-  } else if (m.open > 0){
-    const upper = qpts(L, [cxm, MY - m.open*.35 + sm*.4 - (m.lift||0)], R, 18);
-    const lower = qpts(R, [cxm, MY + m.open + sm*.9], L, 18);
-    out.push({type:"poly", pts:upper.concat(lower), closed:true, fillRaw:"#6d5a60", color:"ink", w:1.6});
-    if (m.teeth){
-      const tUp = upper.map(([x,y]) => [x, y]), tLo = upper.slice().reverse().map(([x,y]) => [x, y + Math.min(.06, m.open*.45)]);
-      out.push({type:"poly", pts:tUp.concat(tLo), closed:true, fillRaw:"#ffffff", noStroke:true});
-      if (m.teeth === "both"){ const bLo = lower.map(([x,y]) => [x, y]), bUp = lower.slice().reverse().map(([x,y]) => [x, y - Math.min(.05, m.open*.4)]); out.push({type:"poly", pts:bLo.concat(bUp), closed:true, fillRaw:"#ffffff", noStroke:true}); }
+// Horizontal sections describe the skull, jaw and facial profile. Depth peaks near the face center.
+const HEAD_PROFILE = [
+  [-1.03,.01,.01,.01,0], [-.98,.28,.27,.27,0], [-.87,.48,.47,.46,0],
+  [-.69,.61,.65,.60,0], [-.45,.66,.72,.66,0], [-.24,.65,.70,.65,.02],
+  [-.12,.62,.54,.60,-.01], [-.04,.62,.54,.58,.03], [.11,.615,.52,.57,.16],
+  [.21,.60,.49,.58,.27], [.27,.58,.45,.56,.11], [.34,.55,.40,.62,.025],
+  [.42,.52,.35,.63,.045], [.50,.49,.30,.59,.020], [.59,.44,.20,.54,.022],
+  [.68,.34,.06,.54,.042], [.74,.21,-.17,.51,.022], [.77,.025,-.29,.36,0]
+];
+function headStudyPrims(v = VIEW0){
+  const R = ortho(v.yaw, v.pitch), out = [];
+  const sub = (a,b) => a3(a,m3(b,-1));
+  const segments = 48, step = 2*Math.PI/segments;
+  const bump = (x, center, width) => Math.exp(-(((x-center)/width)**2));
+  const ring = (row,a) => {
+    const [y,w,back,front,profile] = row, c = Math.cos(a);
+    const side = Math.acos(Math.max(-1, Math.min(1, c)));
+    const forehead = .055*bump(y,-.34,.34)*bump(side,0,.8);
+    const brow = .086*bump(y,-.21,.065)*bump(side,.50,.26);
+    const socket = .095*bump(y,-.085,.09)*bump(side,.52,.26);
+    const cheekbone = .12*bump(y,.11+.08*(side-.8),.14)*bump(side,.94,.48);
+    const jawAngle = bump(y,.51,.19)*bump(side,1.29,.44);
+    const noseWing = .075*bump(y,.23,.054)*bump(side,.25,.13);
+    const z = (front-back)/2 + (front+back)/2*c + profile*Math.max(0,c)**24
+      + forehead + brow - socket + cheekbone + .035*jawAngle + noseWing;
+    // The ascending jaw ends higher and farther back than the chin.
+    return [(w+.055*jawAngle)*Math.sin(a),y-.067*jawAngle,z];
+  };
+  const surface = (y,a) => {
+    const i = Math.max(1,HEAD_PROFILE.findIndex(row => row[0] >= y));
+    const lo = HEAD_PROFILE[i-1], hi = HEAD_PROFILE[i];
+    const t = (y-lo[0])/(hi[0]-lo[0]);
+    return ring(lo.map((p,k) => p+(hi[k]-p)*t),a);
+  };
+  const solid = (rings, fill) => {
+    const points = rings.flat(), projected = points.map(R);
+    const faces = [Array.from({length:segments},(_,i)=>segments-1-i)];
+    for (let row=0;row<rings.length-1;row++) for (let i=0;i<segments;i++){
+      const j=(i+1)%segments, k=row*segments, n=k+segments;
+      faces.push([k+i,k+j,n+j,n+i]);
     }
-    out.push({type:"poly", pts:upper.concat(lower), closed:true, color:"ink", w:1.8});
-  } else {
-    const pts = m.wavy ? [L, [cxm - m.w*.5, MY - sm*.2 + .02], [cxm, MY - sm*.2 - .02], [cxm + m.w*.5, MY - sm*.2 + .02], R] : qpts(L, [cxm, MY + sm*.9 - (m.lift||0)], R, 18);
-    out.push({type:m.wavy ? "curve" : "poly", pts, color:"ink", w:2.4});
-    if (Math.abs(sm) > .03) out.push({type:"poly", pts:qpts([cxm - m.w*.35, MY + .1 + Math.max(0, sm*.6)],[cxm, MY + .13 + Math.max(0, sm*.7)],[cxm + m.w*.35, MY + .1 + Math.max(0, sm*.6)], 8), color:"soft", w:1.2});
+    faces.push(Array.from({length:segments},(_,i)=>points.length-segments+i));
+    const edges = new Map(), visible = [];
+    for (const ids of faces){
+      const [a,b,c] = ids.map(i=>projected[i]);
+      if (x3(sub(b,a),sub(c,a))[2] <= 1e-9) continue;
+      const pts = ids.map(i=>projected[i]);
+      const normal = n3(x3(sub(points[ids[1]],points[ids[0]]),sub(points[ids[2]],points[ids[0]])));
+      const light = Math.max(0, -.35*normal[0] - .45*normal[1] + .82*normal[2]);
+      const tone = Math.round((fill === "far" ? 219 : 229) + 22*light);
+      visible.push({depth:pts.reduce((sum,p)=>sum+p[2],0)/pts.length,
+        prim:{type:"poly",pts,closed:true,fillRaw:`rgb(${tone-2}, ${tone}, ${Math.min(255,tone+2)})`,noStroke:true}});
+      for (let k=0;k<ids.length;k++){
+        const i=ids[k], j=ids[(k+1)%ids.length], key=Math.min(i,j)*points.length+Math.max(i,j);
+        if(edges.has(key)) edges.delete(key);
+        else edges.set(key,[projected[i],projected[j]]);
+      }
+    }
+    visible.sort((a,b)=>a.depth-b.depth);
+    out.push(...visible.map(face=>face.prim));
+    for (const pts of edges.values()) out.push({type:"poly",pts,color:"ink",w:1.25});
+  };
+  const oval = (y,w,d,z) => Array.from({length:segments},(_,i)=>[w*Math.sin(i*step),y,z+d*Math.cos(i*step)]);
+  const neckSections = [[.31,.36,.37,-.16],[.58,.33,.35,-.13],[.83,.30,.34,-.105],[1.14,.415,.38,-.055]];
+  solid(neckSections.map(row=>oval(...row)),"far");
+  // Sternocleidomastoid guides descend from behind the ears toward the sternum.
+  for (const sign of [-1,1]){
+    let run=[];
+    const flush=()=>{if(run.length>1)out.push({type:"poly",pts:run,color:"soft",w:.85,alpha:.66});run=[];};
+    for (let j=0;j<=36;j++){
+      const t=j/36, section=Math.min(2,Math.floor(t*3)), k=t*3-section;
+      const lo=neckSections[section], hi=neckSections[section+1];
+      const [y,w,d,z]=lo.map((value,i)=>value+(hi[i]-value)*k);
+      const a=sign*(1.84-1.58*t);
+      if(R([Math.sin(a)/w,0,Math.cos(a)/d])[2]>0)run.push(R([w*Math.sin(a),y,z+d*Math.cos(a)]));
+      else flush();
+    }
+    flush();
   }
-  // extras
-  if (F.sweat) out.push({type:"poly", pts:qpts([.62,-.42],[.74,-.2],[.66,-.14], 8).concat(qpts([.66,-.14],[.56,-.2],[.62,-.42], 8)), closed:true, fillRaw:"#a8d8f5", color:"soft", w:1});
-  if (F.zzz){ out.push({type:"text", at:[.62,-.6], str:"z", color:"soft"}, {type:"text", at:[.8,-.8], str:"Z", color:"soft"}); }
-  if (F.think) out.push({type:"ell", c:[.82,-.86], rx:.05, ry:.05, rot:0, fill:"far"}, {type:"ell", c:[.94,-1.02], rx:.08, ry:.08, rot:0, fill:"far"});
+
+  const ears = [-1,1].map(sign => {
+    const outline = [[.57,-.07,-.14],[.66,-.075,-.18],[.715,-.02,-.13],[.728,.08,-.055],
+      [.699,.17,.012],[.65,.28,.036],[.595,.27,.05],[.60,.16,.08],[.62,.035,.04]];
+    const helix = [[.63,.18,.035],[.687,.085,-.045],[.69,.004,-.105],[.663,-.027,-.125],[.632,.016,-.073],[.655,.104,-.042]];
+    const project = pts => pts.map(([x,y,z])=>R([sign*x,y,z]));
+    return {depth:R([sign*.65,.1,-.05])[2], outline:project(outline), helix:project(helix)};
+  });
+  const drawEar = e => {
+    out.push({type:"poly",pts:e.outline,closed:true,fill:"fill",color:"ink",w:1.15});
+    out.push({type:"curve",pts:e.helix,color:"soft",w:1.15});
+  };
+  ears.filter(e=>e.depth<0).forEach(drawEar);
+  solid(HEAD_PROFILE.map(row=>Array.from({length:segments},(_,i)=>ring(row,i*step))),"fill");
+  ears.filter(e=>e.depth>=0).forEach(drawEar);
+
+  // Project landmarks on the surface and hide segments that face away from the viewer.
+  const trace = (samples,color,w,alpha=1) => {
+    let run=[];
+    const flush=()=>{if(run.length>1)out.push({type:"poly",pts:run,color,w,alpha});run=[];};
+    for(const [y,a] of samples){
+      const p=surface(y,a), tangent=sub(surface(y,a+.002),surface(y,a-.002));
+      const down=sub(surface(y+.002,a),surface(y-.002,a));
+      if(R(x3(tangent,down))[2]>0) run.push(R(p));
+      else flush();
+    }
+    flush();
+  };
+  const sample = fn => Array.from({length:65},(_,i)=>fn(i/64));
+  trace(sample(t=>[-.97+1.70*t,0]),"axis",.78,.5);
+  trace(sample(t=>[-.11,t*2*Math.PI]),"accent",.8,.42);
+  trace(sample(t=>[.275,-.84+1.68*t]),"soft",.8,.60);
+  trace(sample(t=>[.443,-.67+1.34*t]),"soft",.8,.52);
+  for (const s of [-1,1]){
+    trace(sample(t=>[-.21-.035*Math.sin(Math.PI*t),s*(.24+.62*t)]),"ink",1.05,.82);
+    trace(sample(t=>[-.078-.052*Math.sin(Math.PI*t),s*(.25+.51*t)]),"ink",1.2);
+    trace(sample(t=>[-.078+.028*Math.sin(Math.PI*t),s*(.25+.51*t)]),"ink",.85);
+    trace(sample(t=>[-.079+.030*Math.sin(t*2*Math.PI),s*(.505+.055*Math.cos(t*2*Math.PI))]),"ink",1);
+    trace(sample(t=>[.08+.15*t,s*(1.48-.78*t)]),"soft",.75,.56);
+    trace(sample(t=>[.25+.34*t,s*(1.43-.34*t)]),"soft",.82,.52);
+    trace(sample(t=>[-.73+.62*t,s*(1.22+.22*Math.sin(t*Math.PI))]),"soft",.8,.55);
+    trace(sample(t=>[.204+.052*Math.sin(Math.PI*t),s*(.04+.17*t)]),"ink",1.05);
+  }
+  trace(sample(t=>[.438+.014*Math.cos(4*Math.PI*t)*Math.sin(Math.PI*t),-.36+.72*t]),"ink",1.12);
+  trace(sample(t=>[.43-.055*Math.sin(Math.PI*t),-.35+.70*t]),"soft",.85,.77);
+  trace(sample(t=>[.512+.014*Math.sin(Math.PI*t),-.23+.46*t]),"soft",.95);
   return out;
 }
-const EXPRESSIONS = [
-  {id:"fx-neutral", name:"무표정", f:{}},
-  {id:"fx-smile", name:"미소", f:{brow:{in:-.01, curve:-.04}, eye:{open:.8}, mouth:{w:.2, smile:.07}, cheeks:true}},
-  {id:"fx-laugh", name:"활짝 웃음", f:{brow:{in:-.05, out:-.02, curve:-.05}, eye:{lid:"happy"}, mouth:{w:.24, smile:.1, open:.17, teeth:true}, cheeks:true, blush:true}},
-  {id:"fx-sad", name:"슬픔", f:{brow:{in:-.1, out:.04, curve:.0}, eye:{open:.75, tilt:-.035, look:[0,.6]}, mouth:{w:.16, smile:-.06}, wrinkle:"worry"}},
-  {id:"fx-cry", name:"울음", f:{brow:{in:-.14, out:.05, curve:.01}, eye:{open:.45, tilt:-.04, look:[0,.4]}, mouth:{w:.2, smile:-.08, open:.1}, tears:true, wrinkle:"worry", blush:true}},
-  {id:"fx-angry", name:"화남", f:{brow:{in:.09, out:-.05, curve:.02}, eye:{open:.85, tilt:.05, pupil:.85}, mouth:{w:.15, smile:-.05}, wrinkle:"angry"}},
-  {id:"fx-rage", name:"분노", f:{brow:{in:.13, out:-.08, curve:.03}, eye:{open:1.05, tilt:.06, pupil:.6}, mouth:{w:.23, smile:-.06, open:.11, teeth:"both"}, wrinkle:"angry"}},
-  {id:"fx-surprise", name:"놀람", f:{brow:{in:-.13, out:-.1, curve:-.06}, eye:{open:1.35, pupil:.7}, mouth:{w:.12, open:.13, o:true}, wrinkle:"worry"}},
-  {id:"fx-fear", name:"겁먹음", f:{brow:{in:-.15, out:-.03, curve:.01}, eye:{open:1.3, tilt:-.02, pupil:.55, look:[.4,0]}, mouth:{w:.22, smile:-.03, open:.07, teeth:true}, wrinkle:"worry", sweat:true}},
-  {id:"fx-disgust", name:"역겨움", f:{brow:{in:[.08,.05], out:[-.02,0], curve:.02}, eye:{open:[.45,.6], tilt:.02}, mouth:{w:.18, smile:[-.02,-.07], open:.05, lift:.04, shift:-.02}, wrinkle:"nose"}},
-  {id:"fx-suspicious", name:"의심", f:{brow:{in:[.06,-.08], out:[-.01,-.12], curve:[.0,-.05]}, eye:{open:[.5,.8], look:[-.9,0]}, mouth:{w:.15, smile:[.03,-.02], shift:.03}}},
-  {id:"fx-wink", name:"윙크", f:{brow:{in:[0,-.04], out:[.03,-.05], curve:-.04}, eye:{lid:["open","happy"], open:.95}, mouth:{w:.2, smile:[.03,.1]}, cheeks:true}},
-  {id:"fx-sleepy", name:"졸림", f:{brow:{in:-.03, out:.04, curve:-.02}, eye:{open:.28, look:[0,.8]}, mouth:{w:.1, open:.05, o:true}, zzz:true}},
-  {id:"fx-shy", name:"부끄러움", f:{brow:{in:-.08, out:.02, curve:0}, eye:{open:.8, tilt:-.02, look:[-.9,.6]}, mouth:{w:.13, wavy:true}, blush:true, sweat:true}},
-  {id:"fx-think", name:"생각", f:{brow:{in:[0,-.06], out:[.02,-.12], curve:[-.02,-.06]}, eye:{open:.85, look:[.8,-.9]}, mouth:{w:.12, smile:[-.03,.02], shift:.05}, think:true}}
-];
 const REF_CATS = [
   ["pose", "동작", []],
-  ["face", "표정", EXPRESSIONS.map(e => ({id:e.id, name:e.name, rot:"3d", build:v => warpFace(facePrims(e.f), v)}))],
+  ["face", "얼굴", [{id:"head-study", name:"얼굴 각도·비율", rot:"3d", build:headStudyPrims}]],
   ["form", "형태", FORMS],
   ["guide", "가이드", GUIDES]
 ];
@@ -4270,6 +4420,7 @@ function curRef(){
   return r;
 }
 function showRef(id, keepEdit){
+  if (typeof id === "string" && id.startsWith("fx-")) id = "head-study";
   const ref = refById(id); if (!ref) return;
   if (!keepEdit || RW.id !== id) RW.edit = ref.pose ? clone(ref.pose) : null;
   // a turn carries over within a tab, and starts fresh when the kind of turning changes
@@ -4626,6 +4777,8 @@ document.addEventListener("keydown", e => {
   if (map[e.key.toLowerCase()] && cur){ setTool(map[e.key.toLowerCase()]); }
   if ((e.key === "Backspace" || e.key === "Delete") && selText && cur && prefs.tool === "select"){ removeText(selText); return; }
   if ((e.key === "Backspace" || e.key === "Delete") && selImg && cur){
+    if (cur.images.find(im => im.id === selImg)?.locked) return;
+    e.preventDefault();
     const before = clone(cur.images); cur.images = cur.images.filter(x=>x.id!==selImg); selImg=null;
     pushUndo({type:"images", before, after:clone(cur.images)}); renderImages(); markDirty();
   }
