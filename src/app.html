@@ -474,6 +474,10 @@ canvas.ink{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
         <canvas id="rwCanvas"></canvas>
         <div class="rw-foot"><button id="rwPrev" aria-label="이전">‹</button><button id="rwNext" aria-label="다음">›</button><button id="rwFlip">반전</button><button id="rwEdit" title="관절을 끌어서 포즈를 바꿔요">관절</button><span class="grow"></span><button id="rwTimer" title="크로키 연습: 정해진 시간마다 다음 그림">타이머</button><button id="rwPlace" title="노트에 반투명 밑그림으로 놓아요">밑그림</button></div>
         <div class="rw-edit" id="rwEditBar" hidden><button id="rwReset">처음 포즈로</button><button id="rwSave">내 포즈로 저장</button><button id="rwDel" class="danger" hidden>삭제</button></div>
+        <div class="rw-view" id="rwJointAngles" hidden>
+          <label for="rwJointBend">굽힘</label><input type="range" id="rwJointBend" min="0" max="359" step="1"><output id="rwJointBendOut"></output>
+          <label for="rwJointTurn">방향</label><input type="range" id="rwJointTurn" min="0" max="359" step="1"><output id="rwJointTurnOut"></output>
+        </div>
         <div class="rw-light" id="rwLight" hidden>
           <label for="lightAz">빛 방향</label><input type="range" id="lightAz" min="0" max="359" step="1" aria-label="빛 방향">
           <label for="lightAmt">명암</label><input type="range" id="lightAmt" min="0" max="100" step="1" aria-label="명암 세기"><output id="lightAmtOut"></output>
@@ -3748,28 +3752,37 @@ function ortho(yaw, pitch){
   const cy = Math.cos(yaw*DEG), sy = Math.sin(yaw*DEG), cp = Math.cos(pitch*DEG), sp = Math.sin(pitch*DEG);
   return ([X,Y,Z]) => { const x1 = X*cy + Z*sy, z1 = -X*sy + Z*cy; return [x1, Y*cp + z1*sp, z1*cp - Y*sp]; };
 }
-// a pose is drawn in one plane: front poses in the X-Y plane, side poses in the Z-Y plane (facing +Z)
+const jointKey = kind => Array.isArray(kind) ? kind.join("-") : kind;
+function jointAcross(pose, key){
+  const azimuth = (pose.jointTurns?.[key] || 0)*DEG;
+  return pose.view === "side" ? [Math.sin(azimuth),0,Math.cos(azimuth)] : [Math.cos(azimuth),0,-Math.sin(azimuth)];
+}
+function jointDirection(pose, key, angle){
+  const a = angle*DEG;
+  return a3(m3(jointAcross(pose,key),Math.sin(a)),[0,Math.cos(a),0]);
+}
+// Presets start in their drawing plane. A saved joint can turn out of that plane.
 function poseJoints3(P){
   const side = P.view === "side";
   const E = v => side ? [0, v[1], v[0]] : [v[0], v[1], 0];
-  const tAng = 180 - (P.torso||0), t = v2.dir(tAng), perp = [-t[1], t[0]], t3 = E(t);
+  const tAng = 180 - (P.torso||0), t = v2.dir(tAng), perp = [-t[1], t[0]], t3 = jointDirection(P,"torso",tAng);
   const lat = (sign, w) => side ? [sign*w, 0, 0] : E(v2.mul(perp, sign*w));
   const pelvis = [0,0,0], neck = m3(t3, 2.25);
-  const hAng = tAng - (P.neck||0), hu3 = E(v2.dir(hAng)), head = a3(neck, m3(hu3, 0.72));
+  const hAng = tAng - (P.neck||0), hu3 = jointDirection(P,"neck",hAng), head = a3(neck, m3(hu3, 0.72));
   const shBase = a3(neck, m3(t3, -0.22));
   const hipAngle = (P.hipTilt || 0) * DEG;
   const hipAcross = [Math.cos(hipAngle), Math.sin(hipAngle), 0];
   const twist = (P.twist || 0) * DEG;
   const shoulderAcross = n3(a3(lat(1, Math.cos(twist)), [0,0,Math.sin(twist)]));
   const limbs = {};
-  const seg = (from, ang, len) => a3(from, E(v2.mul(v2.dir(ang), len)));
+  const seg = (from, key, ang, len) => a3(from, m3(jointDirection(P,key,ang),len));
   const arm = (key, sign, ang) => {
-    const sh = a3(shBase, m3(shoulderAcross, sign * .86)), el = seg(sh, ang[0], 1.36), wr = seg(el, ang[1], 1.18), tip = seg(wr, ang[1], 0.59);
+    const sh = a3(shBase, m3(shoulderAcross, sign * .86)), el = seg(sh, key+"-0", ang[0], 1.36), wr = seg(el, key+"-1", ang[1], 1.18), tip = seg(wr, key+"-1", ang[1], 0.59);
     limbs[key] = {sh, el, wr, tip};
   };
   const leg = (key, sign, ang, footAng) => {
-    const hip = m3(hipAcross, sign * .54), kn = seg(hip, ang[0], 2.0), an = seg(kn, ang[1], 1.9);
-    const toe = side ? seg(an, footAng != null ? footAng : 92, 0.85) : a3(an, [sign*0.14, 0.15, 0.66]);
+    const hip = m3(hipAcross, sign * .54), kn = seg(hip, key+"-0", ang[0], 2.0), an = seg(kn, key+"-1", ang[1], 1.9);
+    const toe = side ? seg(an, "foot-"+key, footAng ?? 92, 0.85) : a3(an, [sign*0.14, 0.15, 0.66]);
     limbs[key] = {hip, kn, an, toe};
   };
   // "n" is the near side in side view and the figure's right (screen left) in front view
@@ -3821,7 +3834,9 @@ function posePrims(P, v){
   const mix = (a,b,t) => a3(a,m3(sub(b,a),t));
   const ringMesh = (start, end, across, profile, facets, fill = "fill") => {
     const axis = n3(sub(end,start));
-    const depth = n3(x3(axis, across));
+    const cross = x3(axis, across);
+    const fallback = Math.abs(axis[0]) < .9 ? [1,0,0] : [0,0,1];
+    const depth = n3(Math.hypot(...cross) > 1e-6 ? cross : x3(axis,fallback));
     const width = x3(depth, axis);
     const rings = profile.map(([t, w, d]) => Array.from({length:facets}, (_, i) => {
       const angle = (i + .5) * 2*Math.PI/facets;
@@ -3878,7 +3893,9 @@ function posePrims(P, v){
     [[0,.55,.34],[.25,.64,.44],[.72,.94,.56],[.93,1,.49],[1,.78,.39]],8);
   tube(a3(J3.neck,m3(t,-.2)),mix(J3.neck,H,.55),[[0,.19,.17],[.65,.16,.14],[1,.17,.15]]);
 
-  const face = n3(sub([0,0,1],m3(u,u[2])));
+  const forward = Math.abs(u[2]) < .999 ? [0,0,1] : [0,-1,0];
+  const alignment = u[0]*forward[0]+u[1]*forward[1]+u[2]*forward[2];
+  const face = n3(sub(forward,m3(u,alignment)));
   const headAcross = n3(x3(u,face));
   ringMesh(a3(H,m3(u,-.5)),a3(H,m3(u,.55)),headAcross,
     [[0,.29,.28],[.23,.38,.36],[.86,.42,.38],[1,.35,.31]],8);
@@ -4146,17 +4163,17 @@ const GUIDES = [
 ];
 // Horizontal sections describe the skull, jaw and facial profile. Depth peaks near the face center.
 const HEAD_PROFILE = [
-  [-1.03,.01,.01,.01,0], [-.98,.28,.27,.27,0], [-.87,.48,.47,.46,0],
-  [-.69,.61,.65,.60,0], [-.45,.66,.72,.66,0], [-.24,.65,.70,.65,.02],
-  [-.12,.62,.54,.60,-.01], [-.04,.62,.54,.58,.03], [.11,.615,.52,.57,.16],
-  [.21,.60,.49,.58,.27], [.27,.58,.45,.56,.11], [.34,.55,.40,.62,.025],
-  [.42,.52,.35,.63,.045], [.50,.49,.30,.59,.020], [.59,.44,.20,.54,.022],
-  [.68,.34,.06,.54,.042], [.74,.21,-.17,.51,.022], [.77,.025,-.29,.36,0]
+  [-1.04,.015,.08,-.05,0], [-1.01,.21,.29,.23,0], [-.87,.47,.50,.445,0],
+  [-.69,.61,.65,.60,0], [-.45,.66,.72,.66,0], [-.24,.65,.695,.637,.018],
+  [-.12,.62,.54,.60,-.01], [-.04,.62,.54,.58,.03], [.10,.60,.60,.578,.105],
+  [.19,.58,.54,.58,.195], [.255,.565,.48,.568,.105], [.34,.535,.40,.60,.025],
+  [.42,.50,.35,.606,.028], [.50,.465,.30,.574,.018], [.59,.44,.20,.54,.022],
+  [.68,.325,.135,.524,.023], [.738,.214,-.03,.485,.014], [.765,.075,-.18,.405,.004], [.771,.018,-.247,.351,0]
 ];
 function headStudyPrims(v = VIEW0){
-  const R = ortho(v.yaw, v.pitch), out = [];
+  const R = ortho(v.yaw, v.pitch), out = [], depthCells = new Map();
   const sub = (a,b) => a3(a,m3(b,-1));
-  const segments = 48, step = 2*Math.PI/segments;
+  const segments = 64, step = 2*Math.PI/segments;
   const bump = (x, center, width) => Math.exp(-(((x-center)/width)**2));
   const ring = (row,a) => {
     const [y,w,back,front,profile] = row, c = Math.cos(a);
@@ -4172,11 +4189,45 @@ function headStudyPrims(v = VIEW0){
     // The ascending jaw ends higher and farther back than the chin.
     return [(w+.055*jawAngle)*Math.sin(a),y-.067*jawAngle,z];
   };
-  const surface = (y,a) => {
-    const i = Math.max(1,HEAD_PROFILE.findIndex(row => row[0] >= y));
-    const lo = HEAD_PROFILE[i-1], hi = HEAD_PROFILE[i];
-    const t = (y-lo[0])/(hi[0]-lo[0]);
-    return ring(lo.map((p,k) => p+(hi[k]-p)*t),a);
+  // A monotone cubic preserves the landmarks without hard steps between skull sections.
+  const headSection = y => {
+    const last = HEAD_PROFILE.length-1;
+    const i = HEAD_PROFILE.findIndex(row => row[0] >= y);
+    const right = i < 0 ? last : Math.max(1,i), left = right-1;
+    const lo=HEAD_PROFILE[left], hi=HEAD_PROFILE[right], span=hi[0]-lo[0];
+    const t=Math.max(0,Math.min(1,(y-lo[0])/span)), t2=t*t, t3=t2*t;
+    const secant=(a,b,k)=>(HEAD_PROFILE[b][k]-HEAD_PROFILE[a][k])/(HEAD_PROFILE[b][0]-HEAD_PROFILE[a][0]);
+    const slope=(j,k)=>{
+      if(j===0)return secant(0,1,k);
+      if(j===last)return secant(last-1,last,k);
+      const a=secant(j-1,j,k), b=secant(j,j+1,k);
+      return a*b<=0 ? 0 : 2*a*b/(a+b);
+    };
+    return lo.map((p,k)=>k===0 ? y :
+      (2*t3-3*t2+1)*p + (t3-2*t2+t)*span*slope(left,k) +
+      (-2*t3+3*t2)*hi[k] + (t3-t2)*span*slope(right,k));
+  };
+  const surface = (y,a) => ring(headSection(y),a);
+  const cell = x => Math.floor(x*8);
+  const recordTriangle = (a,b,c) => {
+    const u=sub(b,a), q=sub(c,a), det=u[0]*q[1]-u[1]*q[0];
+    if(Math.abs(det)<1e-8)return;
+    const triangle={a,u,q,det};
+    for(let x=cell(Math.min(a[0],b[0],c[0]));x<=cell(Math.max(a[0],b[0],c[0]));x++){
+      for(let y=cell(Math.min(a[1],b[1],c[1]));y<=cell(Math.max(a[1],b[1],c[1]));y++){
+        const key=x+":"+y;
+        if(!depthCells.has(key))depthCells.set(key,[]);
+        depthCells.get(key).push(triangle);
+      }
+    }
+  };
+  const exposed = ([x,y,z]) => {
+    for(const {a,u,q,det} of depthCells.get(cell(x)+":"+cell(y)) || []){
+      const dx=x-a[0], dy=y-a[1];
+      const b=(dx*q[1]-dy*q[0])/det, c=(u[0]*dy-u[1]*dx)/det;
+      if(b>=0 && c>=0 && b+c<=1 && a[2]+b*u[2]+c*q[2]>z+.012)return false;
+    }
+    return true;
   };
   const solid = (rings, fill) => {
     const points = rings.flat(), projected = points.map(R);
@@ -4191,9 +4242,10 @@ function headStudyPrims(v = VIEW0){
       const [a,b,c] = ids.map(i=>projected[i]);
       if (x3(sub(b,a),sub(c,a))[2] <= 1e-9) continue;
       const pts = ids.map(i=>projected[i]);
+      for(let i=1;i<pts.length-1;i++)recordTriangle(pts[0],pts[i],pts[i+1]);
       const normal = n3(x3(sub(points[ids[1]],points[ids[0]]),sub(points[ids[2]],points[ids[0]])));
       const light = Math.max(0, -.35*normal[0] - .45*normal[1] + .82*normal[2]);
-      const tone = Math.round((fill === "far" ? 219 : 229) + 22*light);
+      const tone = Math.round((fill === "far" ? 225 : 238) + 13*light);
       visible.push({depth:pts.reduce((sum,p)=>sum+p[2],0)/pts.length,
         prim:{type:"poly",pts,closed:true,fillRaw:`rgb(${tone-2}, ${tone}, ${Math.min(255,tone+2)})`,noStroke:true}});
       for (let k=0;k<ids.length;k++){
@@ -4204,17 +4256,20 @@ function headStudyPrims(v = VIEW0){
     }
     visible.sort((a,b)=>a.depth-b.depth);
     out.push(...visible.map(face=>face.prim));
-    for (const pts of edges.values()) out.push({type:"poly",pts,color:"ink",w:1.25});
+    for (const pts of edges.values()){
+      const mid = m3(a3(pts[0],pts[1]),.5);
+      if(exposed(mid))out.push({type:"poly",pts,color:"ink",w:1.15});
+    }
   };
   const oval = (y,w,d,z) => Array.from({length:segments},(_,i)=>[w*Math.sin(i*step),y,z+d*Math.cos(i*step)]);
-  const neckSections = [[.31,.36,.37,-.16],[.58,.33,.35,-.13],[.83,.30,.34,-.105],[1.14,.415,.38,-.055]];
+  const neckSections = [[.23,.265,.275,-.265],[.48,.29,.335,-.181],[.71,.294,.345,-.108],[.90,.324,.365,-.072],[1.10,.392,.375,-.035]];
   solid(neckSections.map(row=>oval(...row)),"far");
   // Sternocleidomastoid guides descend from behind the ears toward the sternum.
   for (const sign of [-1,1]){
     let run=[];
     const flush=()=>{if(run.length>1)out.push({type:"poly",pts:run,color:"soft",w:.85,alpha:.66});run=[];};
     for (let j=0;j<=36;j++){
-      const t=j/36, section=Math.min(2,Math.floor(t*3)), k=t*3-section;
+      const t=j/36, steps=neckSections.length-1, section=Math.min(steps-1,Math.floor(t*steps)), k=t*steps-section;
       const lo=neckSections[section], hi=neckSections[section+1];
       const [y,w,d,z]=lo.map((value,i)=>value+(hi[i]-value)*k);
       const a=sign*(1.84-1.58*t);
@@ -4225,18 +4280,24 @@ function headStudyPrims(v = VIEW0){
   }
 
   const ears = [-1,1].map(sign => {
-    const outline = [[.57,-.07,-.14],[.66,-.075,-.18],[.715,-.02,-.13],[.728,.08,-.055],
+    const outline = [[.57,-.13,-.14],[.66,-.17,-.18],[.715,-.09,-.13],[.728,.08,-.055],
       [.699,.17,.012],[.65,.28,.036],[.595,.27,.05],[.60,.16,.08],[.62,.035,.04]];
     const helix = [[.63,.18,.035],[.687,.085,-.045],[.69,.004,-.105],[.663,-.027,-.125],[.632,.016,-.073],[.655,.104,-.042]];
     const project = pts => pts.map(([x,y,z])=>R([sign*x,y,z]));
     return {depth:R([sign*.65,.1,-.05])[2], outline:project(outline), helix:project(helix)};
   });
   const drawEar = e => {
-    out.push({type:"poly",pts:e.outline,closed:true,fill:"fill",color:"ink",w:1.15});
+    out.push({type:"curve",pts:[...e.outline,e.outline[0]],closed:true,fill:"fill",color:"ink",w:.92});
     out.push({type:"curve",pts:e.helix,color:"soft",w:1.15});
   };
   ears.filter(e=>e.depth<0).forEach(drawEar);
-  solid(HEAD_PROFILE.map(row=>Array.from({length:segments},(_,i)=>ring(row,i*step))),"fill");
+  const skullRings = HEAD_PROFILE.flatMap((row,i) => {
+    if(i===0)return [row];
+    const previous=HEAD_PROFILE[i-1][0];
+    const steps=Math.ceil((row[0]-previous)/.048);
+    return Array.from({length:steps},(_,j)=>headSection(previous+(row[0]-previous)*(j+1)/steps));
+  });
+  solid(skullRings.map(row=>Array.from({length:segments},(_,i)=>ring(row,i*step))),"fill");
   ears.filter(e=>e.depth>=0).forEach(drawEar);
 
   // Project landmarks on the surface and hide segments that face away from the viewer.
@@ -4246,27 +4307,40 @@ function headStudyPrims(v = VIEW0){
     for(const [y,a] of samples){
       const p=surface(y,a), tangent=sub(surface(y,a+.002),surface(y,a-.002));
       const down=sub(surface(y+.002,a),surface(y-.002,a));
-      if(R(x3(tangent,down))[2]>0) run.push(R(p));
+      const point=R(p);
+      const normal = n3(x3(tangent,down));
+      if(R(normal)[2]>.10 && exposed(point)) run.push(point);
       else flush();
     }
     flush();
   };
   const sample = fn => Array.from({length:65},(_,i)=>fn(i/64));
-  trace(sample(t=>[-.97+1.70*t,0]),"axis",.78,.5);
-  trace(sample(t=>[-.11,t*2*Math.PI]),"accent",.8,.42);
-  trace(sample(t=>[.275,-.84+1.68*t]),"soft",.8,.60);
-  trace(sample(t=>[.443,-.67+1.34*t]),"soft",.8,.52);
+  // Facial thirds run from the hairline to the brow, nose base and chin.
+  // Sample each guide on the head so it bends and foreshortens with the view.
+  trace(sample(t=>[-1.01+1.76*t,0]),"axis",1.25,.76);
+  trace(sample(t=>[-1.01+1.46*t,Math.PI]),"axis",1.05,.55);
+  trace(sample(t=>[-.64+.08*Math.sin(Math.PI*t)**2,-1.30+2.60*t]),"accent",1,.63);
+  trace(sample(t=>[-.185,-1.58+3.16*t]),"accent",1.05,.55);
+  trace(sample(t=>[-.085,-1.46+2.92*t]),"accent",.8,.44);
+  trace(sample(t=>[.27,-1.04+2.08*t]),"accent",.98,.61);
+  trace(sample(t=>[.43,-.71+1.42*t]),"soft",.85,.46);
+  trace(sample(t=>[.73,-.58+1.16*t]),"accent",.95,.56);
   for (const s of [-1,1]){
     trace(sample(t=>[-.21-.035*Math.sin(Math.PI*t),s*(.24+.62*t)]),"ink",1.05,.82);
     trace(sample(t=>[-.078-.052*Math.sin(Math.PI*t),s*(.25+.51*t)]),"ink",1.2);
     trace(sample(t=>[-.078+.028*Math.sin(Math.PI*t),s*(.25+.51*t)]),"ink",.85);
     trace(sample(t=>[-.079+.030*Math.sin(t*2*Math.PI),s*(.505+.055*Math.cos(t*2*Math.PI))]),"ink",1);
-    trace(sample(t=>[.08+.15*t,s*(1.48-.78*t)]),"soft",.75,.56);
-    trace(sample(t=>[.25+.34*t,s*(1.43-.34*t)]),"soft",.82,.52);
-    trace(sample(t=>[-.73+.62*t,s*(1.22+.22*Math.sin(t*Math.PI))]),"soft",.8,.55);
-    trace(sample(t=>[.204+.052*Math.sin(Math.PI*t),s*(.04+.17*t)]),"ink",1.05);
+    // The temple, cheekbone and jaw turn define the side plane.
+    trace(sample(t=>[-.69+.79*t,s*(1.23+.28*Math.sin(Math.PI*t))]),"soft",1.12,.72);
+    trace(sample(t=>[.035+.128*t,s*(1.58-.84*t)]),"soft",1.10,.69);
+    trace(sample(t=>[.19+.36*t,s*(1.47-.23*t)]),"soft",.90,.51);
+    trace(sample(t=>[.56+.138*t,s*(1.24-.74*t)]),"soft",1.12,.66);
+    // Short vertical marks align the nose wings and mouth corners with the eyes.
+    trace(sample(t=>[-.04+.29*t,s*(.274-.015*t)]),"axis",.72,.45);
+    trace(sample(t=>[.02+.40*t,s*(.50-.17*t)]),"soft",.70,.46);
+    trace(sample(t=>[.219+.028*Math.sin(Math.PI*t),s*(.095+.155*t)]),"ink",.9);
   }
-  trace(sample(t=>[.438+.014*Math.cos(4*Math.PI*t)*Math.sin(Math.PI*t),-.36+.72*t]),"ink",1.12);
+  trace(sample(t=>[.434+.012*Math.cos(4*Math.PI*t)*Math.sin(Math.PI*t),-.32+.64*t]),"ink",1.06);
   trace(sample(t=>[.43-.055*Math.sin(Math.PI*t),-.35+.70*t]),"soft",.85,.77);
   trace(sample(t=>[.512+.014*Math.sin(Math.PI*t),-.23+.46*t]),"soft",.95);
   return out;
@@ -4399,7 +4473,7 @@ function placeRefwin(){
   RW.x = Math.max(8, Math.min(RW.x, sw - RW.w - 8)); RW.y = Math.max(8, Math.min(RW.y, sh - RW.h - 8));
   Object.assign(refwin.style, {left:RW.x+"px", top:RW.y+"px", width:RW.w+"px", height:RW.h+"px"});
 }
-let rwFit = null, rwHandles = [];
+let rwFit = null, rwHandles = [], rwJointKey = null;
 function curRef(){
   const r = refById(RW.id); if (!r) return null;
   if (r.pose && RW.edit) return {id:r.id, name:r.name, pose:RW.edit, rot:"3d", build:v => posePrims(RW.edit, v)};
@@ -4408,7 +4482,7 @@ function curRef(){
 function showRef(id, keepEdit){
   if (typeof id === "string" && id.startsWith("fx-")) id = "head-study";
   const ref = refById(id); if (!ref) return;
-  if (!keepEdit || RW.id !== id) RW.edit = ref.pose ? clone(ref.pose) : null;
+  if (!keepEdit || RW.id !== id){ RW.edit = ref.pose ? clone(ref.pose) : null; rwJointKey=null; }
   // a turn carries over within a tab, and starts fresh when the kind of turning changes
   const prev = refById(RW.id);
   if (prev && (prev.rot !== ref.rot || catOf(prev.id) !== catOf(id))) RW.view = {yaw:0, pitch:0};
@@ -4429,26 +4503,77 @@ function paintRW(fit){
   const ref = curRef(); if (!ref) return;
   rwFit = paintRef(rwCanvas, ref, {flip:RW.flip, fit, light:RW.light, sun:isForm(), view:RW.view});
   rwHandles = [];
-  if (!RW.editing || !RW.edit) return;
-  const J = poseJoints(RW.edit), L = J.limbs, side = J.side;
-  const add = (p, parent, kind, far) => rwHandles.push({p, parent, kind, far});
-  add(J.head, J.neck, "neck"); add(J.neck, J.pelvis, "torso");
-  for (const k of ["fa","na"]){ add(L[k].el, L[k].sh, [k,0], side && k === "fa"); add(L[k].wr, L[k].el, [k,1], side && k === "fa"); }
-  for (const k of ["fl","nl"]){ add(L[k].kn, L[k].hip, [k,0], side && k === "fl"); add(L[k].an, L[k].kn, [k,1], side && k === "fl"); if (side) add(L[k].toe, L[k].an, "foot-" + k, k === "fl"); }
+  if (!RW.editing || !RW.edit){ syncJointAngles(); return; }
+  const J = poseJoints(RW.edit, RW.view), L = J.J3.limbs;
+  const down = J.R([0,1,0]);
+  const add = (joint, origin, kind) => {
+    const p = J.R(joint), parent = J.R(origin);
+    const key = jointKey(kind), axis = jointAcross(RW.edit,key);
+    const d = a3(joint,m3(origin,-1));
+    const x = d[0]*axis[0]+d[2]*axis[2];
+    rwHandles.push({p,parent,kind,key,across:J.R(axis),down,length:Math.hypot(...d),angle:Math.atan2(x,d[1])/DEG});
+  };
+  add(J.J3.head, J.J3.neck, "neck"); add(J.J3.neck, J.J3.pelvis, "torso");
+  for (const k of ["fa","na"]){ add(L[k].el, L[k].sh, [k,0]); add(L[k].wr, L[k].el, [k,1]); }
+  for (const k of ["fl","nl"]){ add(L[k].kn, L[k].hip, [k,0]); add(L[k].an, L[k].kn, [k,1]); if (J.side) add(L[k].toe, L[k].an, "foot-" + k); }
+  rwHandles.sort((a,b)=>a.p[2]-b.p[2]);
+  syncJointAngles();
   const dpr = rwCanvas.width / Math.max(1, rwCanvas.clientWidth), ctx = rwCanvas.getContext("2d");
   ctx.setTransform(dpr,0,0,dpr,0,0);
   for (const h of rwHandles){
     const q = toRW(h.p);
     ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 7);
-    ctx.fillStyle = h.far ? "rgba(42,159,230,.25)" : "rgba(42,159,230,.85)"; ctx.fill();
+    ctx.fillStyle = h.key === rwJointKey ? "#0969a7" : h.p[2] < -.35 ? "rgba(42,159,230,.25)" : "rgba(42,159,230,.85)"; ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
   }
 }
+function syncJointAngles(){
+  const joint = RW.editing && rwHandles.find(h=>h.key===rwJointKey);
+  $("rwJointAngles").hidden = !joint;
+  if(!joint)return;
+  const toSlider = angle => (Math.round(angle)%360+360)%360;
+  const bend = toSlider(joint.angle), turn = toSlider(RW.edit.jointTurns?.[joint.key] || 0);
+  $("rwJointBend").value=bend; $("rwJointBendOut").textContent=bend+"°";
+  $("rwJointTurn").value=turn; $("rwJointTurnOut").textContent=turn+"°";
+}
+$("rwJointBend").oninput = () => {
+  const joint=rwHandles.find(h=>h.key===rwJointKey);
+  if(!RW.editing || !joint)return;
+  applyJoint(RW.edit,joint,Number($("rwJointBend").value));
+  paintRW(rwFit);
+};
+$("rwJointTurn").oninput = () => {
+  if(!RW.editing || !rwJointKey)return;
+  (RW.edit.jointTurns ||= {})[rwJointKey]=Number($("rwJointTurn").value);
+  paintRW(rwFit);
+};
+$("rwJointBend").onchange = $("rwJointTurn").onchange = () => { paintRW(); saveRW(); };
 const toRW = p => { const f = rwFit; const x = p[0]*f.sx + f.ox; return [f.flip ? f.w - x : x, p[1]*f.sy + f.oy]; };
 const fromRW = (X, Y) => { const f = rwFit; const x = f.flip ? f.w - X : X; return [(x - f.ox)/f.sx, (Y - f.oy)/f.sy]; };
 const normA = a => { a = ((a + 180) % 360 + 360) % 360 - 180; return a === -180 ? 180 : a; };
-function applyJoint(P, h, pt){
-  const a = Math.atan2(pt[0] - h.parent[0], pt[1] - h.parent[1]) / DEG;
+// Fit the drag to the projected arc of the joint, including edge-on views.
+function jointDragAngle(h, pt, previous){
+  const x = pt[0]-h.parent[0], y = pt[1]-h.parent[1];
+  const score = angle => {
+    const cx = h.length*Math.sin(angle*DEG), cy = h.length*Math.cos(angle*DEG);
+    const px = h.across[0]*cx + h.down[0]*cy, py = h.across[1]*cx + h.down[1]*cy;
+    return (x-px)**2 + (y-py)**2 + (normA(angle-previous)*DEG*h.length*.012)**2;
+  };
+  let best = previous, error = score(best);
+  for(let offset=-180;offset<180;offset+=5){
+    const angle = previous + offset, candidate = score(angle);
+    if(candidate<error){ best=angle; error=candidate; }
+  }
+  for(const step of [1,.2,.04]){
+    const center = best;
+    for(let k=-5;k<=5;k++){
+      const angle = center + k*step, candidate=score(angle);
+      if(candidate<error){ best=angle; error=candidate; }
+    }
+  }
+  return normA(best);
+}
+function applyJoint(P, h, a){
   const side = P.view === "side";
   if (h.kind === "neck"){ P.neck = normA((180 - (P.torso||0)) - a); return; }
   if (h.kind === "torso"){
@@ -4464,9 +4589,9 @@ function applyJoint(P, h, pt){
   if (side && (k === "nl" || k === "fl")){ const fk = k === "nl" ? "nfoot" : "ffoot"; P[fk] = normA((P[fk] ?? 92) + delta); }
 }
 function setEditing(on){
-  // joints are moved in the pose's own drawing plane, so editing goes back to the starting angle
-  if (on && (RW.view.yaw || RW.view.pitch)){ RW.view = {yaw:0, pitch:0}; toast("관절을 옮기는 동안은 처음 각도로 보여요."); }
-  RW.editing = !!on; refwin.classList.toggle("editing", RW.editing);
+  RW.editing = !!on;
+  if(!on){ rwJointKey=null; syncJointAngles(); }
+  refwin.classList.toggle("editing", RW.editing);
   $("rwEdit").classList.toggle("on", RW.editing); $("rwEditBar").hidden = !RW.editing;
   syncView();
   if (RW.edit) paintRW();
@@ -4505,7 +4630,6 @@ function syncView(){
   $("viewPitchOut").textContent = (RW.view.pitch > 0 ? "+" : "") + Math.round(RW.view.pitch) + "°";
 }
 function setView(yaw, pitch){
-  if (RW.editing) setEditing(false);
   RW.view = {yaw:((Math.round(yaw) % 360) + 360) % 360, pitch:Math.max(-80, Math.min(80, Math.round(pitch)))};
   syncView();
   if (!viewQ){ viewQ = true; requestAnimationFrame(() => { viewQ = false; paintRW(); }); }
@@ -4516,7 +4640,7 @@ $("viewYaw").onchange = $("viewPitch").onchange = saveRW;
 $("viewYawOut").onclick = () => { setView(0, RW.view.pitch); saveRW(); };
 $("viewPitchOut").onclick = () => { setView(RW.view.yaw, 0); saveRW(); };
 rwCanvas.addEventListener("pointerdown", e => {
-  const ref = curRef(); if (!ref || !ref.rot || RW.editing) return;
+  const ref = curRef(); if (!ref || !ref.rot || e.button !== 0 || (RW.editing && pickRWJoint(e))) return;
   e.preventDefault(); rwCanvas.setPointerCapture(e.pointerId);
   const sx = e.clientX, sy = e.clientY, o = Object.assign({}, RW.view);
   const k = 360 / Math.max(240, rwCanvas.clientWidth) * (RW.flip ? -1 : 1);
@@ -4524,18 +4648,30 @@ rwCanvas.addEventListener("pointerdown", e => {
   const up = () => { rwCanvas.removeEventListener("pointermove", mv); rwCanvas.removeEventListener("pointerup", up); rwCanvas.removeEventListener("pointercancel", up); saveRW(); };
   rwCanvas.addEventListener("pointermove", mv); rwCanvas.addEventListener("pointerup", up); rwCanvas.addEventListener("pointercancel", up);
 });
+function pickRWJoint(e){
+  if (!rwFit) return null;
+  const r = rwCanvas.getBoundingClientRect(), x = e.clientX-r.left, y = e.clientY-r.top;
+  let best = null, distance = 24;
+  for (const h of rwHandles){
+    const q = toRW(h.p), d = Math.hypot(q[0]-x,q[1]-y);
+    if(d<=distance){ best=h; distance=d; }
+  }
+  return best;
+}
 rwCanvas.addEventListener("pointerdown", e => {
-  if (!RW.editing || !rwHandles.length || !rwFit) return;
-  const r = rwCanvas.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
-  let best = null, bd = 26;
-  for (const h of rwHandles){ const q = toRW(h.p), d = Math.hypot(q[0]-X, q[1]-Y) + (h.far ? 6 : 0); if (d < bd){ bd = d; best = h; } }
-  if (!best) return;
+  if (!RW.editing || e.button !== 0) return;
+  const joint = pickRWJoint(e);
+  if (!joint) return;
   e.preventDefault(); e.stopPropagation(); rwCanvas.setPointerCapture(e.pointerId);
-  const fit = rwFit, kind = best.kind;
+  const r = rwCanvas.getBoundingClientRect(), fit = rwFit, pose = RW.edit;
+  const start = fromRW(e.clientX-r.left,e.clientY-r.top);
+  rwJointKey=joint.key; paintRW(fit);
+  let angle = joint.angle;
   const mv = ev => {
-    const pt = fromRW(ev.clientX - r.left, ev.clientY - r.top);
-    const h = rwHandles.find(x => JSON.stringify(x.kind) === JSON.stringify(kind)); if (!h) return;
-    applyJoint(RW.edit, h, pt); paintRW(fit);
+    if(ev.pointerId!==e.pointerId || RW.edit!==pose) return;
+    const point = fromRW(ev.clientX-r.left,ev.clientY-r.top);
+    angle = jointDragAngle(joint,[joint.p[0]+point[0]-start[0],joint.p[1]+point[1]-start[1]],angle);
+    applyJoint(pose,joint,angle); paintRW(fit);
   };
   const up = () => { rwCanvas.removeEventListener("pointermove", mv); rwCanvas.removeEventListener("pointerup", up); rwCanvas.removeEventListener("pointercancel", up); paintRW(); saveRW(); };
   rwCanvas.addEventListener("pointermove", mv); rwCanvas.addEventListener("pointerup", up); rwCanvas.addEventListener("pointercancel", up);
